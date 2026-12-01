@@ -36,7 +36,7 @@ You need [Rust](https://rustup.rs) and [Godot 4.7](https://godotengine.org/downl
    in the FileSystem dock. (The plugin adds `plisp` to the editor's text file extensions, so `.plisp` files show
    and open in Godot's script editor. If they don't show the first time, restart the editor once.)
 
-4. Press **F5** (Run Project), then **Start**.
+4. Click **Run Project** (the ▶ button at the top right) or press **F5** (**Cmd+B** on a Mac), then **Start**.
    You should be able to move the player with the arrow keys, exactly like the original game. The movement
    code you are using is `demo/player.plisp`, not GDScript.
 
