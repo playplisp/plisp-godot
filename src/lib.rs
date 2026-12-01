@@ -62,6 +62,14 @@ impl INode for PlispNode {
         }
     }
 
+    fn enter_tree(&mut self) {
+        live::node_entered();
+    }
+
+    fn exit_tree(&mut self) {
+        live::node_exited();
+    }
+
     fn ready(&mut self) {
         if !self.load_script() {
             return;

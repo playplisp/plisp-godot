@@ -10,6 +10,7 @@ use std::cell::Cell;
 thread_local! {
     static LAST_FRAME: Cell<u64> = const { Cell::new(u64::MAX) };
     static STARTED: Cell<bool> = const { Cell::new(false) };
+    static NODES: Cell<u32> = const { Cell::new(0) };
 }
 
 fn setting(name: &str, default: Variant) -> Variant {
@@ -53,11 +54,38 @@ pub fn frame() {
                 }
             }
             Ok(Ok(None)) => {}
-            Ok(Err(e)) => godot_warn!("p'lisp: nREPL is off: {e}"),
-            Err(_) => godot_warn!("p'lisp: nREPL is off: this build's nREPL core is not finished yet"),
+            Ok(Err(e)) => {
+                godot_warn!("p'lisp: nREPL is off: {e}");
+            }
+            Err(_) => {
+                godot_warn!("p'lisp: nREPL is off: this build's nREPL core is not finished yet");
+            }
         }
     }
     if std::panic::catch_unwind(nrepl::pump).is_err() {
         godot_warn!("p'lisp: nREPL stopped after an internal error");
+    }
+}
+
+/// A PlispNode entered the tree.
+pub fn node_entered() {
+    NODES.with(|n| n.set(n.get() + 1));
+}
+
+/// A PlispNode left the tree. When the last one goes (the game stops, or quits on SIGTERM or the window's
+/// close button), stop the server and remove `.nrepl-port`, so no editor connects to a game that is gone.
+pub fn node_exited() {
+    let left = NODES.with(|n| {
+        n.set(n.get().saturating_sub(1));
+        n.get()
+    });
+    if left == 0 && STARTED.with(|s| s.get()) {
+        nrepl::stop();
+        STARTED.with(|s| s.set(false));
+        LAST_FRAME.with(|l| l.set(u64::MAX));
+        if FileAccess::file_exists("res://.nrepl-port") {
+            let path = ProjectSettings::singleton().globalize_path("res://.nrepl-port");
+            let _ = godot::classes::DirAccess::remove_absolute(&path);
+        }
     }
 }

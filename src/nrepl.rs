@@ -242,6 +242,12 @@ fn fresh_epoch() -> [u8; 16] {
     e
 }
 
+/// Close the listener and every connection.
+pub fn stop() {
+    SERVER.with(|s| *s.borrow_mut() = None);
+    FAILED.with(|f| f.set(false));
+}
+
 /// Handle every waiting message, then tick. Call once per frame, outside any script run.
 pub fn pump() {
     SERVER.with(|s| {
