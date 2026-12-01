@@ -228,6 +228,9 @@ mod tests {
 pub struct PlispEditorPlugin {
     /// The editor still has to hear that its settings changed (sent from a normal frame, see `process`).
     notify_pending: bool,
+    since_check: f64,
+    /// Editors already switched to the p'lisp highlighter once (a later choice by hand is kept).
+    switched: std::collections::HashSet<i64>,
     highlighter: Option<Gd<editor::PlispHighlighter>>,
     repl_panel: Option<Gd<godot::classes::Control>>,
     base: Base<godot::classes::EditorPlugin>,
@@ -245,7 +248,6 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
         let panel = editor::make_repl_panel();
         self.base_mut().add_control_to_bottom_panel(&panel, "p'lisp REPL");
         self.repl_panel = Some(panel);
-        fix_saved_highlighters();
         let Some(mut settings) = godot::classes::EditorInterface::singleton().get_editor_settings() else {
             return;
         };
@@ -281,9 +283,18 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
 
     /// Sends the notification from an ordinary frame once the editor's own scan is done. Not deferred: the
     /// rescan it starts opens a progress dialog, which Godot refuses during a deferred-call flush.
-    fn process(&mut self, _delta: f64) {
+    fn ready(&mut self) {
+        // Stays on: process() also puts the p'lisp highlighter on .plisp files that open as plain text.
+        self.base_mut().set_process(true);
+    }
+
+    fn process(&mut self, delta: f64) {
+        self.since_check += delta;
+        if self.since_check >= 0.5 {
+            self.since_check = 0.0;
+            editor::use_plisp_highlighter_on_open_files(&mut self.switched);
+        }
         if !self.notify_pending {
-            self.base_mut().set_process(false);
             return;
         }
         let ei = godot::classes::EditorInterface::singleton();
@@ -291,38 +302,10 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
             return;
         }
         self.notify_pending = false;
-        self.base_mut().set_process(false);
         if let Some(mut root) = self.base().get_tree().and_then(|t| t.get_root()) {
             root.propagate_notification(10000);
         }
         godot_print!("p'lisp: .plisp files now show in the FileSystem dock and open in the script editor");
     }
-}
 
-/// Godot saves each open file's syntax highlighter in the project's script editor cache, and a saved choice
-/// wins over picking by extension. A .plisp file opened before this plugin existed is saved as "Plain Text",
-/// so switch those to p'lisp before the editor restores them.
-fn fix_saved_highlighters() {
-    let path = "res://.godot/editor/script_editor_cache.cfg";
-    let mut cfg = godot::classes::ConfigFile::new_gd();
-    if cfg.load(path) != godot::global::Error::OK {
-        return;
-    }
-    let mut changed = false;
-    for section in cfg.get_sections().as_slice() {
-        if !section.to_string().ends_with(".plisp") {
-            continue;
-        }
-        let state = cfg.get_value(section, "state");
-        let Ok(mut d) = state.try_to::<VarDictionary>() else { continue };
-        let current = d.get("syntax_highlighter").map(|v| v.to::<GString>().to_string());
-        if current.as_deref() == Some("Plain Text") {
-            d.set("syntax_highlighter", "p'lisp");
-            cfg.set_value(section, "state", &d.to_variant());
-            changed = true;
-        }
-    }
-    if changed {
-        cfg.save(path);
-    }
 }

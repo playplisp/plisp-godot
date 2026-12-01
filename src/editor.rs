@@ -271,3 +271,56 @@ pub fn make_repl_panel() -> Gd<godot::classes::Control> {
     panel.add_child(&input);
     panel.upcast()
 }
+
+// ---- picking the highlighter for open files ----------------------------------------------------------------
+
+fn find_menu_item(node: Gd<godot::classes::Node>, depth: u32) -> Option<(Gd<godot::classes::PopupMenu>, i32)> {
+    if let Ok(menu) = node.clone().try_cast::<godot::classes::PopupMenu>() {
+        for i in 0..menu.get_item_count() {
+            if menu.get_item_text(i).to_string() == "p'lisp" {
+                let id = menu.get_item_id(i);
+                return Some((menu, id));
+            }
+        }
+    }
+    if depth > 12 {
+        return None;
+    }
+    let n = node.get_child_count_ex().include_internal(true).done();
+    for i in 0..n {
+        if let Some(c) = node.get_child_ex(i).include_internal(true).done() {
+            if let Some(found) = find_menu_item(c, depth + 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// Godot keeps each open file's highlighter in its own saved state, and a file first opened as plain text stays
+/// plain. For every open text editor that holds p'lisp (its first form is `(ns ...)`) and does not use the p'lisp
+/// highlighter yet, pick p'lisp from that editor's own Syntax Highlighter menu, once, so Godot saves the choice.
+pub fn use_plisp_highlighter_on_open_files(switched: &mut std::collections::HashSet<i64>) {
+    let Some(se) = EditorInterface::singleton().get_script_editor() else { return };
+    for ed in se.get_open_script_editors().iter_shared() {
+        let key = ed.instance_id().to_i64();
+        if switched.contains(&key) {
+            continue;
+        }
+        let Some(base) = ed.get_base_editor() else { continue };
+        let Ok(te) = base.try_cast::<TextEdit>() else { continue };
+        if te.get_syntax_highlighter().is_some_and(|h| h.try_cast::<PlispHighlighter>().is_ok()) {
+            switched.insert(key);
+            continue;
+        }
+        let text = te.get_text().to_string();
+        let first = text.lines().map(str::trim_start).find(|l| !l.is_empty() && !l.starts_with(';'));
+        if !first.is_some_and(|l| l.starts_with("(ns ")) {
+            continue;
+        }
+        switched.insert(key);
+        if let Some((mut menu, id)) = find_menu_item(ed.upcast(), 0) {
+            menu.emit_signal("id_pressed", &[id.to_variant()]);
+        }
+    }
+}
