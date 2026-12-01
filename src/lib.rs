@@ -1,0 +1,200 @@
+//! p'lisp as a scripting language for Godot 4. Stage 1: a `PlispNode` that runs a `.plisp` script for its
+//! parent node, with live reload. Design: `docs/design/godot-scripting.md` in the p'lisp repository.
+
+mod api;
+mod convert;
+mod pins;
+mod rt;
+
+use calc_core::Value;
+use godot::classes::{FileAccess, INode, Node, file_access::ModeFlags};
+use godot::prelude::*;
+
+struct PlispExtension;
+
+#[gdextension]
+unsafe impl ExtensionLibrary for PlispExtension {}
+
+/// Runs a p'lisp script for its parent node. The script is a namespace with any of these functions:
+/// `(ready self state)`, `(process self state delta)`, `(physics-process self state delta)`, each returning
+/// the node's next state. `self` is the parent node.
+#[derive(GodotClass)]
+#[class(base = Node)]
+pub struct PlispNode {
+    /// The `.plisp` file to run (`res://player.plisp`).
+    #[export(file = "*.plisp")]
+    script_path: GString,
+    /// Reload the script when its file changes.
+    #[export]
+    live_reload: bool,
+    ns: String,
+    ready_fn: Option<Value>,
+    process_fn: Option<Value>,
+    physics_fn: Option<Value>,
+    state: Value,
+    modified: u64,
+    since_check: f64,
+    failed: bool,
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl INode for PlispNode {
+    fn init(base: Base<Node>) -> Self {
+        PlispNode {
+            script_path: GString::new(),
+            live_reload: true,
+            ns: String::new(),
+            ready_fn: None,
+            process_fn: None,
+            physics_fn: None,
+            state: Value::Nil,
+            modified: 0,
+            since_check: 0.0,
+            failed: false,
+            base,
+        }
+    }
+
+    fn ready(&mut self) {
+        if !self.load_script() {
+            return;
+        }
+        self.state = Value::map(vec![]).unwrap_or(Value::Nil);
+        if let Some(f) = self.ready_fn.clone() {
+            let args = vec![self.self_ref(), self.state.clone()];
+            self.run(&f, args, "ready");
+        }
+    }
+
+    fn process(&mut self, delta: f64) {
+        if self.live_reload {
+            self.since_check += delta;
+            if self.since_check >= 0.25 {
+                self.since_check = 0.0;
+                self.reload_if_changed();
+            }
+        }
+        if let Some(f) = self.process_fn.clone() {
+            let args = vec![self.self_ref(), self.state.clone(), convert::decimal_from_f64(delta)];
+            self.run(&f, args, "process");
+        }
+    }
+
+    fn physics_process(&mut self, delta: f64) {
+        if let Some(f) = self.physics_fn.clone() {
+            let args = vec![self.self_ref(), self.state.clone(), convert::decimal_from_f64(delta)];
+            self.run(&f, args, "physics-process");
+        }
+    }
+}
+
+#[godot_api]
+impl PlispNode {
+    /// Evaluate p'lisp source in the shared runtime and return the result as EDN text (a tiny REPL).
+    #[func]
+    fn eval_string(&self, src: GString) -> GString {
+        match rt::runtime().eval_str(&src.to_string()) {
+            Ok(v) => GString::from(rt::Runtime::print(&v).as_str()),
+            Err(e) => GString::from(format!("error: {e}").as_str()),
+        }
+    }
+
+    /// The node's state, as EDN text.
+    #[func]
+    fn state_edn(&self) -> GString {
+        GString::from(rt::Runtime::print(&self.state).as_str())
+    }
+
+    /// Load the script again now.
+    #[func]
+    fn reload(&mut self) {
+        if self.load_script() {
+            godot_print!("p'lisp: reloaded {}", self.script_path);
+        }
+    }
+}
+
+impl PlispNode {
+    fn self_ref(&self) -> Value {
+        match self.base().get_parent() {
+            Some(p) => convert::object_ref(p.instance_id()),
+            None => Value::Nil,
+        }
+    }
+
+    fn run(&mut self, f: &Value, args: Vec<Value>, what: &str) {
+        if self.failed {
+            return;
+        }
+        match rt::runtime().call(f, args) {
+            Ok(next) => self.state = next,
+            Err(e) => {
+                // Stop calling until the script changes, so one error is printed once, not every frame.
+                self.failed = true;
+                godot_error!("p'lisp {}/{what}: {e}", self.ns);
+            }
+        }
+    }
+
+    fn load_script(&mut self) -> bool {
+        let path = self.script_path.clone();
+        if path.is_empty() {
+            godot_warn!("p'lisp: PlispNode has no script_path");
+            return false;
+        }
+        let Some(file) = FileAccess::open(&path, ModeFlags::READ) else {
+            godot_error!("p'lisp: cannot open {path}");
+            return false;
+        };
+        let src = file.get_as_text().to_string();
+        self.modified = FileAccess::get_modified_time(&path);
+        let Some(ns) = ns_name(&src) else {
+            godot_error!("p'lisp: {path} must start with (ns some.name)");
+            return false;
+        };
+        let rt = rt::runtime();
+        if let Err(e) = rt.load(&path.to_string(), &src) {
+            godot_error!("p'lisp: {e}");
+            self.failed = true;
+            return false;
+        }
+        self.ready_fn = rt.resolve(&ns, "ready");
+        self.process_fn = rt.resolve(&ns, "process");
+        self.physics_fn = rt.resolve(&ns, "physics-process");
+        self.ns = ns;
+        self.failed = false;
+        true
+    }
+
+    fn reload_if_changed(&mut self) {
+        if self.script_path.is_empty() {
+            return;
+        }
+        let m = FileAccess::get_modified_time(&self.script_path);
+        if m != 0 && m != self.modified {
+            self.reload();
+        }
+    }
+}
+
+/// The namespace a script declares in its first form: `(ns game.player ...)` → `game.player`.
+fn ns_name(src: &str) -> Option<String> {
+    let first = calc_core::clojure_app::top_level_forms(src).into_iter().next()?;
+    let rest = first.trim_start().strip_prefix("(ns")?;
+    let name: String = rest
+        .trim_start()
+        .chars()
+        .take_while(|c| !c.is_whitespace() && *c != ')' && *c != '{' && *c != '(')
+        .collect();
+    (!name.is_empty()).then_some(name)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_the_namespace() {
+        assert_eq!(super::ns_name(";; hi\n(ns game.player {:x 1})\n(defn f [])").as_deref(), Some("game.player"));
+        assert_eq!(super::ns_name("(defn f [])"), None);
+    }
+}

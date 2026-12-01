@@ -1,0 +1,39 @@
+# Headless smoke test: godot --headless --path demo -s res://tests/smoke.gd
+# Exits 0 when every check passes.
+extends SceneTree
+
+var frames := 0
+var mover: Node2D
+var player: Node
+var fails := []
+
+func check(ok: bool, what: String) -> void:
+	print(("PASS " if ok else "FAIL ") + what)
+	if not ok:
+		fails.append(what)
+
+func _initialize() -> void:
+	check(ClassDB.class_exists("PlispNode"), "the PlispNode class is registered")
+	mover = Node2D.new()
+	var brain = ClassDB.instantiate("PlispNode")
+	brain.script_path = "res://tests/mover.plisp"
+	mover.add_child(brain)
+	root.add_child(mover)
+	player = load("res://player.tscn").instantiate()
+	root.add_child(player)
+	player.start(Vector2(100, 100))
+	Input.action_press("move_right")
+
+func _process(_delta: float) -> bool:
+	frames += 1
+	if frames < 30:
+		return false
+	var brain = mover.get_child(0)
+	check(mover.position.x >= 200.0, "a p'lisp script moves its node (x = %s)" % mover.position.x)
+	check(brain.state_edn().contains(":frames"), "the node keeps its state (%s)" % brain.state_edn())
+	check(brain.eval_string("(+ 1 2)") == "3", "eval_string evaluates p'lisp")
+	check(brain.eval_string("(loop [] (recur))").contains("step budget"), "an endless loop stops")
+	check(player.position.x > 100.0, "the player moves right under p'lisp control (x = %s)" % player.position.x)
+	print("%d checks failed" % fails.size())
+	quit(1 if fails.size() > 0 else 0)
+	return true

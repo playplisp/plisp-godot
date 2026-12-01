@@ -1,0 +1,22 @@
+[package]
+name = "plisp-godot"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "p'lisp (Clojure for tiny places) as a scripting language for Godot 4"
+repository = "https://github.com/playplisp/plisp-godot"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+godot = "0.4"
+# The p'lisp runtime, from the public repo. Language only: the calculator's baked apps stay out.
+calc-core = { git = "https://github.com/playplisp/plisp", default-features = false }
+num-bigint = "0.4"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = "debuginfo"

@@ -1,0 +1,18 @@
+;; plisp.godot helpers written in p'lisp. The host functions (call, get, set!, node, new, load, emit,
+;; singleton, print, connect, release) are registered from Rust into the same namespace.
+(ns plisp.godot)
+
+(defn v+ [a b] (mapv + a b))
+(defn v- [a b] (mapv - a b))
+(defn v* [a k] (if (number? k) (mapv #(* % k) a) (mapv * a k)))
+(defn dot [a b] (reduce + (map * a b)))
+(defn v2 [x y] [x y])
+(defn v3 [x y z] [x y z])
+
+(defn input-vector
+  "Like Input.get_vector: a direction from four actions, each axis from -1 to 1."
+  [left right up down]
+  (call (singleton "Input") :get-vector left right up down))
+
+(defn pressed? [action]
+  (call (singleton "Input") :is-action-pressed action))

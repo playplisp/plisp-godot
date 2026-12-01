@@ -1,0 +1,30 @@
+;; The player's movement, in p'lisp. This replaces the _process function of the original player.gd.
+;; Run the game from the editor, change `speed` or the rules below, and save: the player changes at once.
+(ns creeps.player
+  (:require [plisp.godot :as g]))
+
+(def speed 400)
+
+(defn ready [self state]
+  (assoc state :screen (g/call self :get-viewport-rect)))
+
+(defn clamp [x lo hi] (max lo (min hi x)))
+
+(defn process [self state delta]
+  (let [dir (g/input-vector "move_left" "move_right" "move_up" "move_down")
+        velocity (g/v* dir speed)
+        [vx vy] velocity
+        sprite (g/node self "AnimatedSprite2D")
+        [w h] (:size (:screen state))
+        [x y] (g/v+ (g/get self :position) (g/v* velocity delta))]
+    (if (= dir [0 0])
+      (g/call sprite :stop)
+      (g/call sprite :play))
+    (g/set! self :position [(clamp x 0 w) (clamp y 0 h)])
+    (cond
+      (not= vx 0) (do (g/set! sprite :animation :right)
+                      (g/set! sprite :flip-v false)
+                      (g/set! sprite :flip-h (neg? vx)))
+      (not= vy 0) (do (g/set! sprite :animation :up)
+                      (g/set! self :rotation (if (pos? vy) 3.14159 0))))
+    state))
