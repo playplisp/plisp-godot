@@ -221,6 +221,7 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
             se.register_syntax_highlighter(&highlighter);
         }
         self.highlighter = Some(highlighter);
+        fix_saved_highlighters();
         let Some(mut settings) = godot::classes::EditorInterface::singleton().get_editor_settings() else {
             return;
         };
@@ -267,5 +268,33 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
             root.propagate_notification(10000);
         }
         godot_print!("p'lisp: .plisp files now show in the FileSystem dock and open in the script editor");
+    }
+}
+
+/// Godot saves each open file's syntax highlighter in the project's script editor cache, and a saved choice
+/// wins over picking by extension. A .plisp file opened before this plugin existed is saved as "Plain Text",
+/// so switch those to p'lisp before the editor restores them.
+fn fix_saved_highlighters() {
+    let path = "res://.godot/editor/script_editor_cache.cfg";
+    let mut cfg = godot::classes::ConfigFile::new_gd();
+    if cfg.load(path) != godot::global::Error::OK {
+        return;
+    }
+    let mut changed = false;
+    for section in cfg.get_sections().as_slice() {
+        if !section.to_string().ends_with(".plisp") {
+            continue;
+        }
+        let state = cfg.get_value(section, "state");
+        let Ok(mut d) = state.try_to::<VarDictionary>() else { continue };
+        let current = d.get("syntax_highlighter").map(|v| v.to::<GString>().to_string());
+        if current.as_deref() == Some("Plain Text") {
+            d.set("syntax_highlighter", "p'lisp");
+            cfg.set_value(section, "state", &d.to_variant());
+            changed = true;
+        }
+    }
+    if changed {
+        cfg.save(path);
     }
 }
