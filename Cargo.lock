@@ -246,3 +246,7 @@ dependencies = [
  "proc-macro2",
  "quote",
 ]
+
+[[patch.unused]]
+name = "plisp-nrepl"
+version = "0.1.0"
