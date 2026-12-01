@@ -29,7 +29,7 @@ dependencies = [
 [[package]]
 name = "calc-core"
 version = "0.1.0"
-source = "git+https://github.com/playplisp/plisp#f23e73dc4ec4097f8ac9222a9eb74c9eb000df3b"
+source = "git+https://github.com/playplisp/plisp#bb5ee0011122f850d86ef83fcfa2c275a381451a"
 dependencies = [
  "num-bigint",
  "num-integer",
@@ -253,7 +253,7 @@ dependencies = [
 [[package]]
 name = "plisp-nrepl"
 version = "0.1.0"
-source = "git+https://github.com/playplisp/plisp#f23e73dc4ec4097f8ac9222a9eb74c9eb000df3b"
+source = "git+https://github.com/playplisp/plisp#bb5ee0011122f850d86ef83fcfa2c275a381451a"
 dependencies = [
  "hmac",
  "sha2",
