@@ -61,14 +61,6 @@ impl Runtime {
         rt
     }
 
-    pub fn env(&self) -> &Env {
-        &self.env
-    }
-
-    pub fn step_budget(&self) -> u32 {
-        self.budget.get()
-    }
-
     /// Start counting a new top-level call. Nested calls (a host function that calls back in) keep counting
     /// against the outermost call, so nesting never dodges the budget.
     fn begin(&self, depth: &Cell<u32>) {

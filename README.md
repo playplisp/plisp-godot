@@ -21,6 +21,10 @@ You need [Rust](https://rustup.rs) and [Godot 4.7](https://godotengine.org/downl
 
    This takes a few minutes the first time. It finishes with `Finished release profile`.
 
+   > **Today only:** the plugin needs the runtime's host functions, which reach the public
+   > [plisp](https://github.com/playplisp/plisp) repository with its next sync. Until then this step fails with
+   > `error[E0432]: unresolved import ... host`. Check back after the sync; nothing else is needed.
+
 2. Copy the built library into the demo project:
 
    - Windows: `mkdir demo\bin` then `copy target\release\plisp_godot.dll demo\bin\`
