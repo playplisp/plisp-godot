@@ -181,6 +181,7 @@ impl PlispHighlighter {
 thread_local! {
     static REPL_OUT: RefCell<Option<Gd<godot::classes::RichTextLabel>>> = const { RefCell::new(None) };
     static REPL_NS: RefCell<Option<String>> = const { RefCell::new(None) };
+    static REPL_PROMPT: RefCell<Option<Gd<godot::classes::Label>>> = const { RefCell::new(None) };
 }
 
 fn nrepl_port() -> u16 {
@@ -218,11 +219,40 @@ fn show(code: &str, result: &Result<crate::nrepl::Reply, String>) {
     });
 }
 
+fn set_repl_ns(ns: &str) {
+    REPL_NS.with(|x| *x.borrow_mut() = Some(ns.to_string()));
+    REPL_PROMPT.with(|p| {
+        if let Some(l) = p.borrow_mut().as_mut() {
+            l.set_text(&format!("{ns}=>"));
+        }
+    });
+}
+
+/// The namespace a typed `(in-ns 'x)` or `(ns x ...)` switches to.
+fn switched_ns(code: &str) -> Option<String> {
+    let c = code.trim_start();
+    let rest = c.strip_prefix("(in-ns").map(|r| r.trim_start().trim_start_matches('\''))
+        .or_else(|| c.strip_prefix("(ns ").map(str::trim_start))?;
+    let name: String = rest.chars().take_while(|ch| !ch.is_whitespace() && *ch != ')').collect();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The namespace of the .plisp file open in the script editor, if any.
+fn open_script_ns() -> Option<String> {
+    let se = EditorInterface::singleton().get_script_editor()?;
+    let te = se.get_current_editor()?.get_base_editor()?.try_cast::<TextEdit>().ok()?;
+    crate::ns_name(&te.get_text().to_string())
+}
+
 fn eval_in_game(code: &str, ns: Option<&str>) {
     let r = crate::nrepl::eval_remote(nrepl_port(), code, ns, std::time::Duration::from_secs(3));
-    if let Ok(reply) = &r {
-        if let Some(n) = &reply.ns {
-            REPL_NS.with(|x| *x.borrow_mut() = Some(n.clone()));
+    if r.is_ok() {
+        if let Some(n) = switched_ns(code) {
+            set_repl_ns(&n);
+        } else if let Some(n) = r.as_ref().ok().and_then(|x| x.ns.clone()) {
+            set_repl_ns(&n);
+        } else if let Some(n) = ns {
+            set_repl_ns(n);
         }
     }
     show(code, &r);
@@ -248,11 +278,17 @@ pub fn make_repl_panel() -> Gd<godot::classes::Control> {
     out.set_scroll_follow(true);
     out.set_selection_enabled(true);
     out.set_v_size_flags(SizeFlags::EXPAND_FILL);
-    out.append_text("[color=gray]Evaluates in the running game. Run the project (F5), then type a form and press Enter, or press Cmd+Enter (Ctrl+Enter) on a form in a .plisp file.[/color]\n");
+    out.append_text("[color=gray]Evaluates in the running game, in the namespace shown at the prompt (the open script's until you switch with (in-ns 'x)). Run the project (F5), then type a form and press Enter, or press Cmd+Enter (Ctrl+Enter) on a form in a .plisp file.[/color]\n");
     panel.add_child(&out);
     REPL_OUT.with(|o| *o.borrow_mut() = Some(out));
+    let mut row = godot::classes::HBoxContainer::new_alloc();
+    let mut prompt = godot::classes::Label::new_alloc();
+    prompt.set_text("=>");
+    row.add_child(&prompt);
+    REPL_PROMPT.with(|p| *p.borrow_mut() = Some(prompt));
     let mut input = LineEdit::new_alloc();
-    input.set_placeholder("(def speed 900)");
+    input.set_placeholder("(def speed 900)   runs in the namespace on the left: the open script's, or the last (in-ns ...)");
+    input.set_h_size_flags(SizeFlags::EXPAND_FILL);
     let input_id = input.instance_id();
     input.connect(
         "text_submitted",
@@ -261,14 +297,17 @@ pub fn make_repl_panel() -> Gd<godot::classes::Control> {
             if code.trim().is_empty() {
                 return;
             }
-            let ns = REPL_NS.with(|x| x.borrow().clone());
+            // The namespace: the last one this panel used, else the open script's, so (def speed 900)
+            // changes the script's speed rather than user/speed.
+            let ns = REPL_NS.with(|x| x.borrow().clone()).or_else(open_script_ns);
             eval_in_game(&code, ns.as_deref());
             if let Ok(mut i) = Gd::<LineEdit>::try_from_instance_id(input_id) {
                 i.clear();
             }
         }),
     );
-    panel.add_child(&input);
+    row.add_child(&input);
+    panel.add_child(&row);
     panel.upcast()
 }
 
@@ -322,5 +361,15 @@ pub fn use_plisp_highlighter_on_open_files(switched: &mut std::collections::Hash
         if let Some((mut menu, id)) = find_menu_item(ed.upcast(), 0) {
             menu.emit_signal("id_pressed", &[id.to_variant()]);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sees_namespace_switches() {
+        assert_eq!(super::switched_ns("(in-ns 'creeps.player)").as_deref(), Some("creeps.player"));
+        assert_eq!(super::switched_ns("(ns game.a (:require [x]))").as_deref(), Some("game.a"));
+        assert_eq!(super::switched_ns("(def speed 900)"), None);
     }
 }
