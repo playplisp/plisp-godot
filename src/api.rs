@@ -135,7 +135,8 @@ fn emit(args: &mut [Value]) -> R {
 fn singleton(args: &mut [Value]) -> R {
     arity(args, 1, "singleton")?;
     let name = match &args[0] {
-        Value::Keyword(s) | Value::Symbol(s) | Value::Str(s) => s.to_string(),
+        Value::Keyword(s) | Value::Symbol(s) => s.to_string(),
+        Value::Str(s) => s.to_string(),
         v => return Err(err(format!("plisp.godot/singleton: bad name {}", calc_core::printer::print(v)))),
     };
     match Engine::singleton().get_singleton(&StringName::from(name.as_str())) {

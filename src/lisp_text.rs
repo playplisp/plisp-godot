@@ -307,6 +307,34 @@ pub fn parinfer_indent(lines: &[String], cursor: Option<(usize, usize)>) -> Vec<
     out.into_iter().map(|l| l.into_iter().collect()).collect()
 }
 
+/// The lines (start, end inclusive) of the top-level form around `line`: from the nearest line at or above it
+/// that starts a top-level form (depth 0, not in a string, code in column 0) to the line before the next one.
+pub fn top_level_form(lines: &[&str], line: usize) -> Option<(usize, usize)> {
+    if lines.is_empty() {
+        return None;
+    }
+    let starts = line_starts(lines);
+    let starts_form = |i: usize| {
+        let st = starts[i];
+        let l = lines[i];
+        st.depth == 0 && !st.in_string && l.starts_with(|c: char| !c.is_whitespace() && c != ';')
+    };
+    let line = line.min(lines.len() - 1);
+    let start = (0..=line).rev().find(|&i| starts_form(i))?;
+    let mut end = start;
+    for i in start + 1..lines.len() {
+        if starts_form(i) {
+            break;
+        }
+        end = i;
+    }
+    // Drop trailing blank and comment-only lines.
+    while end > start && lines[end].trim().is_empty() || end > start && lines[end].trim_start().starts_with(';') {
+        end -= 1;
+    }
+    Some((start, end))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,6 +374,15 @@ mod tests {
         let lines = vec!["(foo)".to_string(), "  (bar".to_string()];
         // Cursor after "(foo)": the ) left of it stays, so bar is not pulled inside.
         assert_eq!(parinfer_indent(&lines, Some((0, 5))), vec!["(foo)", "  (bar)"]);
+    }
+
+    #[test]
+    fn finds_the_top_level_form() {
+        let lines = ["(ns a)", "", "(def speed", "  400)", ";; note", "(defn f []", "  1)"];
+        assert_eq!(top_level_form(&lines, 3), Some((2, 3)));
+        assert_eq!(top_level_form(&lines, 2), Some((2, 3)));
+        assert_eq!(top_level_form(&lines, 6), Some((5, 6)));
+        assert_eq!(top_level_form(&lines, 0), Some((0, 0)));
     }
 
     #[test]

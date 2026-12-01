@@ -5,6 +5,8 @@ mod api;
 mod convert;
 mod editor;
 mod lisp_text;
+mod nrepl;
+mod live;
 mod pins;
 mod rt;
 
@@ -37,6 +39,7 @@ pub struct PlispNode {
     modified: u64,
     since_check: f64,
     failed: bool,
+    seen_generation: u64,
     base: Base<Node>,
 }
 
@@ -54,8 +57,17 @@ impl INode for PlispNode {
             modified: 0,
             since_check: 0.0,
             failed: false,
+            seen_generation: 0,
             base,
         }
+    }
+
+    fn enter_tree(&mut self) {
+        live::node_entered();
+    }
+
+    fn exit_tree(&mut self) {
+        live::node_exited();
     }
 
     fn ready(&mut self) {
@@ -70,6 +82,14 @@ impl INode for PlispNode {
     }
 
     fn process(&mut self, delta: f64) {
+        live::frame();
+        // A REPL eval may have redefined this script's functions: look them up again.
+        let generation = rt::GENERATION.with(|g| g.get());
+        if generation != self.seen_generation {
+            self.seen_generation = generation;
+            self.resolve_fns();
+            self.failed = false;
+        }
         if self.live_reload {
             self.since_check += delta;
             if self.since_check >= 0.25 {
@@ -161,12 +181,20 @@ impl PlispNode {
             self.failed = true;
             return false;
         }
-        self.ready_fn = rt.resolve(&ns, "ready");
-        self.process_fn = rt.resolve(&ns, "process");
-        self.physics_fn = rt.resolve(&ns, "physics-process");
         self.ns = ns;
+        self.resolve_fns();
         self.failed = false;
         true
+    }
+
+    fn resolve_fns(&mut self) {
+        if self.ns.is_empty() {
+            return;
+        }
+        let rt = rt::runtime();
+        self.ready_fn = rt.resolve(&self.ns, "ready");
+        self.process_fn = rt.resolve(&self.ns, "process");
+        self.physics_fn = rt.resolve(&self.ns, "physics-process");
     }
 
     fn reload_if_changed(&mut self) {
@@ -181,7 +209,7 @@ impl PlispNode {
 }
 
 /// The namespace a script declares in its first form: `(ns game.player ...)` → `game.player`.
-fn ns_name(src: &str) -> Option<String> {
+pub(crate) fn ns_name(src: &str) -> Option<String> {
     let first = calc_core::clojure_app::top_level_forms(src).into_iter().next()?;
     let rest = first.trim_start().strip_prefix("(ns")?;
     let name: String = rest
@@ -212,6 +240,7 @@ pub struct PlispEditorPlugin {
     /// Editors already switched to the p'lisp highlighter once (a later choice by hand is kept).
     switched: std::collections::HashSet<i64>,
     highlighter: Option<Gd<editor::PlispHighlighter>>,
+    repl_panel: Option<Gd<godot::classes::Control>>,
     base: Base<godot::classes::EditorPlugin>,
 }
 
@@ -224,6 +253,9 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
             se.register_syntax_highlighter(&highlighter);
         }
         self.highlighter = Some(highlighter);
+        let panel = editor::make_repl_panel();
+        self.base_mut().add_control_to_bottom_panel(&panel, "p'lisp REPL");
+        self.repl_panel = Some(panel);
         let Some(mut settings) = godot::classes::EditorInterface::singleton().get_editor_settings() else {
             return;
         };
@@ -246,6 +278,10 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
     }
 
     fn exit_tree(&mut self) {
+        if let Some(p) = self.repl_panel.take() {
+            self.base_mut().remove_control_from_bottom_panel(&p);
+            p.free();
+        }
         if let Some(h) = self.highlighter.take() {
             if let Some(mut se) = godot::classes::EditorInterface::singleton().get_script_editor() {
                 se.unregister_syntax_highlighter(&h);

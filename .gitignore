@@ -2,3 +2,4 @@
 /.cargo/config.toml
 /demo/.godot/
 /demo/bin/
+/demo/.nrepl-port
