@@ -288,7 +288,11 @@ pub fn eval_remote(port: u16, code: &str, ns: Option<&str>, timeout: Duration) -
     let mut msg = Dict::new();
     msg.insert(b"op".to_vec(), bytes("eval"));
     msg.insert(b"code".to_vec(), bytes(code));
-    msg.insert(b"id".to_vec(), bytes("godot-1"));
+    let id = format!(
+        "godot-{}",
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    );
+    msg.insert(b"id".to_vec(), bytes(&id));
     if let Some(ns) = ns {
         msg.insert(b"ns".to_vec(), bytes(ns));
     }
