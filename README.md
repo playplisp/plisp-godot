@@ -14,7 +14,9 @@ This adds `addons/plisp/` to your project, with the plugin built for Windows, ma
 once so it loads.
 
 You can also download `plisp-godot-<version>.zip` from the
-[releases page](https://github.com/playplisp/plisp-godot/releases) and unzip it into your project folder.
+[releases page](https://github.com/playplisp/plisp-godot/releases) and unzip it into your project folder. On a Mac, a zip from the browser is quarantined and Godot cannot load the
+plugin from it until you clear that once: `xattr -dr com.apple.quarantine addons/plisp/bin` in your project
+folder. The AssetLib download does not need this.
 
 Then add a **PlispNode** to a scene and set its **Script Path** to a `.plisp` file (see *Writing a script* below).
 

@@ -45,14 +45,14 @@ jobs:
         if: runner.os != 'macOS'
         shell: bash
         run: |
-          cargo build --release
+          cargo build --release --locked
           mkdir -p out
           cp "${{ matrix.built }}" "out/${{ matrix.out }}"
       - name: Build (macOS, both architectures in one file)
         if: runner.os == 'macOS'
         run: |
-          cargo build --release --target aarch64-apple-darwin
-          cargo build --release --target x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
           mkdir -p out
           lipo -create \
             target/aarch64-apple-darwin/release/libplisp_godot.dylib \
@@ -85,6 +85,12 @@ jobs:
           mkdir -p dist/addons/plisp/bin
           cp built/* dist/addons/plisp/bin/
           ls -l dist/addons/plisp dist/addons/plisp/bin
+          cd dist/addons/plisp/bin
+          file libplisp_godot.linux.x86_64.so | grep -q 'x86-64'
+          file libplisp_godot.linux.arm64.so | grep -q 'ARM aarch64'
+          file plisp_godot.windows.x86_64.dll | grep -q 'PE32+.*x86-64'
+          file libplisp_godot.macos.universal.dylib | grep -q 'arm64'
+          file libplisp_godot.macos.universal.dylib | grep -q 'x86_64'
       - name: Check that a fresh project loads the plugin
         run: |
           curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
@@ -105,14 +111,9 @@ jobs:
       - name: Zip
         id: zip
         run: |
-          name="plisp-godot-${GITHUB_REF_NAME}.zip"
+          name="plisp-godot-${GITHUB_REF_NAME//\//-}.zip"
           (cd dist && zip -qr "../$name" addons)
           echo "name=$name" >> "$GITHUB_OUTPUT"
-      - name: GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "${{ steps.zip.outputs.name }}" --title "$GITHUB_REF_NAME" --generate-notes
       - name: Commit to the asset-library branch
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -130,7 +131,19 @@ jobs:
           cp -r dist/addons lib/addons
           cp LICENSE lib/LICENSE
           cp addons/plisp/README.md lib/README.md
+          # Shown on GitHub, but left out of the download, so installing adds only addons/plisp/.
+          printf '/README.md export-ignore\n/LICENSE export-ignore\n/.gitattributes export-ignore\n' > lib/.gitattributes
           git -C lib add -A
-          git -C lib commit -qm "plisp-godot ${GITHUB_REF_NAME}"
+          git -C lib diff --cached --quiet || git -C lib commit -qm "plisp-godot ${GITHUB_REF_NAME}"
           git -C lib push origin asset-library
           echo "Asset Library download commit: $(git -C lib rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${{ steps.zip.outputs.name }}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${{ steps.zip.outputs.name }}" --title "$GITHUB_REF_NAME" --generate-notes
+          fi
