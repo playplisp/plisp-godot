@@ -95,6 +95,43 @@ impl Runtime {
         Ok(last)
     }
 
+    /// Evaluate every form of `code` in namespace `ns` (when given), for a REPL: the printed value of each form
+    /// that finished, the namespace afterwards, and the error that stopped it, if any. Bumps `generation`, so
+    /// nodes look their functions up again.
+    pub fn eval_each(&self, code: &str, ns: Option<&str>) -> (Vec<String>, String, Option<String>) {
+        let _g = Depth::enter(self);
+        GENERATION.with(|g| g.set(g.get() + 1));
+        let mut values = Vec::new();
+        let mut error = None;
+        if let Some(ns) = ns {
+            if let Err(e) = self.eval_one(&format!("(in-ns '{ns})")) {
+                error = Some(e);
+            }
+        }
+        if error.is_none() {
+            for form in calc_core::clojure_app::top_level_forms(code) {
+                match self.eval_one(form) {
+                    Ok(v) => values.push(Self::print(&v)),
+                    Err(e) => {
+                        error = Some(e);
+                        break;
+                    }
+                }
+            }
+        }
+        let ns = self.eval_one("(str *ns*)").ok().map(|v| match v {
+            Value::Str(s) => s.to_string(),
+            other => Self::print(&other),
+        });
+        (values, ns.unwrap_or_else(|| "user".into()), error)
+    }
+
+    fn eval_one(&self, form: &str) -> Result<Value, String> {
+        calc_core::mem::rearm();
+        let f = reader::read(form).map_err(|e| self.explain(e))?;
+        eval::eval(&f, &self.env).map_err(|e| self.explain(e))
+    }
+
     /// Evaluate one string (a REPL line).
     pub fn eval_str(&self, src: &str) -> Result<Value, String> {
         self.load("repl", src)
@@ -124,6 +161,8 @@ impl Runtime {
 }
 
 thread_local! {
+    /// Counts REPL evals; a node that sees it change looks its functions up again.
+    pub static GENERATION: Cell<u64> = const { Cell::new(0) };
     static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -175,5 +214,17 @@ mod tests {
         let after = rt.resolve("t.b", "f").unwrap();
         assert_eq!(Runtime::print(&rt.call(&before, vec![]).unwrap()), "1");
         assert_eq!(Runtime::print(&rt.call(&after, vec![]).unwrap()), "2");
+    }
+
+    #[test]
+    fn eval_each_runs_in_a_namespace() {
+        let rt = runtime();
+        rt.load("t.plisp", "(ns t.c) (def speed 400)").unwrap();
+        let (vals, ns, err) = rt.eval_each("(def speed 900) (* speed 2)", Some("t.c"));
+        assert_eq!(err, None);
+        assert_eq!(vals, vec!["#'t.c/speed".to_string(), "1800".to_string()]);
+        assert_eq!(ns, "t.c");
+        let (_, _, err) = rt.eval_each("(nope)", Some("t.c"));
+        assert!(err.is_some());
     }
 }

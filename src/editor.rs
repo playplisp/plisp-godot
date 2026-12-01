@@ -158,5 +158,116 @@ impl PlispHighlighter {
             }
         });
         te.clone().connect("text_changed", &callable);
+        // Cmd+Enter (Ctrl+Enter) evaluates the top-level form at the cursor in the running game.
+        let eval_key = Callable::from_fn("plisp_eval_at_cursor", move |args: &[&Variant]| {
+            let Some(ev) = args.first().and_then(|a| a.try_to::<Gd<godot::classes::InputEventKey>>().ok()) else {
+                return;
+            };
+            let enter = matches!(ev.get_keycode(), godot::global::Key::ENTER | godot::global::Key::KP_ENTER);
+            if !(ev.is_pressed() && !ev.is_echo() && enter && (ev.is_meta_pressed() || ev.is_ctrl_pressed())) {
+                return;
+            }
+            if let Ok(mut te) = Gd::<TextEdit>::try_from_instance_id(id) {
+                te.accept_event();
+                eval_at_cursor(&te);
+            }
+        });
+        te.clone().connect("gui_input", &eval_key);
     }
+}
+
+// ---- evaluating in the running game ------------------------------------------------------------------------
+
+thread_local! {
+    static REPL_OUT: RefCell<Option<Gd<godot::classes::RichTextLabel>>> = const { RefCell::new(None) };
+    static REPL_NS: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn nrepl_port() -> u16 {
+    let ps = godot::classes::ProjectSettings::singleton();
+    let key = "plisp/nrepl/port";
+    if ps.has_setting(key) { ps.get_setting(key).try_to::<i64>().unwrap_or(7888) as u16 } else { 7888 }
+}
+
+/// Show one exchange in the REPL panel (and the Output panel).
+fn show(code: &str, result: &Result<crate::nrepl::Reply, String>) {
+    let mut text = format!("[color=gray]> {}[/color]\n", code.trim().replace('[', "[lb]"));
+    match result {
+        Ok(r) => {
+            if !r.out.is_empty() {
+                text.push_str(&r.out.replace('[', "[lb]"));
+            }
+            for v in &r.values {
+                text.push_str(&format!("[color=#4fb3bf]{}[/color]\n", v.replace('[', "[lb]")));
+                godot_print!("p'lisp => {v}");
+            }
+            if !r.err.is_empty() {
+                text.push_str(&format!("[color=#e66b5b]{}[/color]\n", r.err.trim().replace('[', "[lb]")));
+                godot_warn!("p'lisp: {}", r.err.trim());
+            }
+        }
+        Err(e) => {
+            text.push_str(&format!("[color=#e66b5b]{}[/color]\n", e.replace('[', "[lb]")));
+            godot_warn!("p'lisp: {e}");
+        }
+    }
+    REPL_OUT.with(|o| {
+        if let Some(out) = o.borrow_mut().as_mut() {
+            out.append_text(&text);
+        }
+    });
+}
+
+fn eval_in_game(code: &str, ns: Option<&str>) {
+    let r = crate::nrepl::eval_remote(nrepl_port(), code, ns, std::time::Duration::from_secs(3));
+    if let Ok(reply) = &r {
+        if let Some(n) = &reply.ns {
+            REPL_NS.with(|x| *x.borrow_mut() = Some(n.clone()));
+        }
+    }
+    show(code, &r);
+}
+
+fn eval_at_cursor(te: &Gd<TextEdit>) {
+    let lines: Vec<String> = (0..te.get_line_count()).map(|i| te.get_line(i).to_string()).collect();
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let Some((a, b)) = lisp_text::top_level_form(&refs, te.get_caret_line() as usize) else { return };
+    let code = lines[a..=b].join("\n");
+    let ns = crate::ns_name(&lines.join("\n"));
+    eval_in_game(&code, ns.as_deref());
+}
+
+/// The REPL panel at the bottom of the editor: output above, a prompt below.
+pub fn make_repl_panel() -> Gd<godot::classes::Control> {
+    use godot::classes::{control::SizeFlags, LineEdit, RichTextLabel, VBoxContainer};
+    let mut panel = VBoxContainer::new_alloc();
+    panel.set_name("p'lisp REPL");
+    panel.set_custom_minimum_size(Vector2::new(0.0, 160.0));
+    let mut out = RichTextLabel::new_alloc();
+    out.set_use_bbcode(true);
+    out.set_scroll_follow(true);
+    out.set_selection_enabled(true);
+    out.set_v_size_flags(SizeFlags::EXPAND_FILL);
+    out.append_text("[color=gray]Evaluates in the running game. Run the project (F5), then type a form and press Enter, or press Cmd+Enter (Ctrl+Enter) on a form in a .plisp file.[/color]\n");
+    panel.add_child(&out);
+    REPL_OUT.with(|o| *o.borrow_mut() = Some(out));
+    let mut input = LineEdit::new_alloc();
+    input.set_placeholder("(def speed 900)");
+    let input_id = input.instance_id();
+    input.connect(
+        "text_submitted",
+        &Callable::from_fn("plisp_repl_submit", move |args: &[&Variant]| {
+            let code = args.first().map(|a| a.to::<GString>().to_string()).unwrap_or_default();
+            if code.trim().is_empty() {
+                return;
+            }
+            let ns = REPL_NS.with(|x| x.borrow().clone());
+            eval_in_game(&code, ns.as_deref());
+            if let Ok(mut i) = Gd::<LineEdit>::try_from_instance_id(input_id) {
+                i.clear();
+            }
+        }),
+    );
+    panel.add_child(&input);
+    panel.upcast()
 }
