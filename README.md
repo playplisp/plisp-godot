@@ -3,6 +3,8 @@
 Write Godot game logic in p'lisp, the small Clojure from [playplisp.com](https://playplisp.com), and change it
 while the game runs.
 
+p'lisp also runs on a pocket calculator we're building. To hear when it launches, [join the waitlist](https://playplisp.com/start#join). We send one email when the campaign opens.
+
 This is an early build (stage 1). A `PlispNode` runs a `.plisp` script for its parent node, and when you save the
 file the running game picks up the new code. The demo is Godot's own *Dodge the Creeps*, with the player's
 movement rewritten in p'lisp.
