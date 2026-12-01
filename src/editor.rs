@@ -278,7 +278,7 @@ pub fn make_repl_panel() -> Gd<godot::classes::Control> {
     out.set_scroll_follow(true);
     out.set_selection_enabled(true);
     out.set_v_size_flags(SizeFlags::EXPAND_FILL);
-    out.append_text("[color=gray]Evaluates in the running game, in the namespace shown at the prompt (the open script's until you switch with (in-ns 'x)). Run the project (F5), then type a form and press Enter, or press Cmd+Enter (Ctrl+Enter) on a form in a .plisp file.[/color]\n");
+    out.append_text("[color=gray]Evaluates in the running game, in the namespace shown at the prompt (the open script's until you switch with (in-ns 'x)). Run the project (▶, or F5; Cmd+B on a Mac), then type a form and press Enter, or press Cmd+Enter (Ctrl+Enter) on a form in a .plisp file.[/color]\n");
     panel.add_child(&out);
     REPL_OUT.with(|o| *o.borrow_mut() = Some(out));
     let mut row = godot::classes::HBoxContainer::new_alloc();

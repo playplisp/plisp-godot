@@ -283,7 +283,7 @@ fn bytes(s: &str) -> B {
 /// eval-at-cursor and REPL panel; Calva and CIDER speak the same protocol.
 pub fn eval_remote(port: u16, code: &str, ns: Option<&str>, timeout: Duration) -> Result<Reply, String> {
     let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500))
-        .map_err(|_| "no running game: run the project (F5) first".to_string())?;
+        .map_err(|_| "no running game: run the project first (▶, or F5; Cmd+B on a Mac)".to_string())?;
     stream.set_read_timeout(Some(Duration::from_millis(100))).ok();
     let mut msg = Dict::new();
     msg.insert(b"op".to_vec(), bytes("eval"));

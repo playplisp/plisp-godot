@@ -40,7 +40,7 @@ Calva and CIDER keep working against the same server.
 
 ## Steps you will be able to follow
 
-1. Run the demo with F5. The Output panel says `p'lisp: nREPL on 127.0.0.1:7888`.
+1. Run the demo: click ▶ at the top right, or press F5 (Cmd+B on a Mac). The Output panel says `p'lisp: nREPL on 127.0.0.1:7888`.
 2. In VS Code with Calva, run "Connect to a running REPL server in the project", pick "Generic", and accept the
    port from `.nrepl-port`.
 3. Open `player.plisp`, put the cursor on `(def speed 400)`, change it to 900 and evaluate the form (Alt+Enter in
