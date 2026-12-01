@@ -198,3 +198,30 @@ mod tests {
         assert_eq!(super::ns_name("(defn f [])"), None);
     }
 }
+
+/// Editor helper: shows `.plisp` files in the FileSystem dock and opens them in Godot's script editor,
+/// by adding `plisp` to the editor's text file extensions. It runs only in the editor.
+#[derive(GodotClass)]
+#[class(tool, init, base = EditorPlugin)]
+pub struct PlispEditorPlugin {
+    base: Base<godot::classes::EditorPlugin>,
+}
+
+#[godot_api]
+impl godot::classes::IEditorPlugin for PlispEditorPlugin {
+    fn enter_tree(&mut self) {
+        let Some(mut settings) = godot::classes::EditorInterface::singleton().get_editor_settings() else {
+            return;
+        };
+        let key = "docks/filesystem/textfile_extensions";
+        let current = settings.get_setting(key).to::<GString>().to_string();
+        if !current.split(',').any(|e| e.trim() == "plisp") {
+            let next = if current.trim().is_empty() { "plisp".to_string() } else { format!("{current},plisp") };
+            settings.set_setting(key, &GString::from(next.as_str()).to_variant());
+            if let Some(mut fs) = godot::classes::EditorInterface::singleton().get_resource_filesystem() {
+                fs.scan();
+            }
+            godot_print!("p'lisp: .plisp files now show in the FileSystem dock (restart the editor if they don't yet)");
+        }
+    }
+}

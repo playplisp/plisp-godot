@@ -32,13 +32,15 @@ You need [Rust](https://rustup.rs) and [Godot 4.7](https://godotengine.org/downl
    - macOS: `mkdir -p demo/bin && cp target/release/libplisp_godot.dylib demo/bin/`
 
 3. Open Godot, choose **Import**, and pick `demo/project.godot`.
-   You should see the *Dodge the Creeps* project open with no errors in the Output panel.
+   You should see the *Dodge the Creeps* project open with no errors in the Output panel, and `player.plisp`
+   in the FileSystem dock. (The plugin adds `plisp` to the editor's text file extensions, so `.plisp` files show
+   and open in Godot's script editor. If they don't show the first time, restart the editor once.)
 
 4. Press **F5** (Run Project), then **Start**.
    You should be able to move the player with the arrow keys, exactly like the original game. The movement
    code you are using is `demo/player.plisp`, not GDScript.
 
-5. Leave the game running. Open `demo/player.plisp` in any text editor and change `(def speed 400)` to
+5. Leave the game running. Double-click `player.plisp` in the FileSystem dock (or open `demo/player.plisp` in any text editor) and change `(def speed 400)` to
    `(def speed 900)`. Save.
    Within a quarter of a second the player moves more than twice as fast. The Output panel in Godot says
    `p'lisp: reloaded res://player.plisp`. The game did not restart.
