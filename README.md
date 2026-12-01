@@ -133,8 +133,9 @@ An endless loop does not freeze the game: each call stops after 5 million steps 
 
 ## Tests
 
-`cargo test` runs the unit tests. A version tag (`v0.1.0`) runs the release workflow: it builds the plugin
-for Linux (x86_64 and arm64), Windows and macOS, checks that a fresh project loads it, and publishes the zip. CI also builds the plugin, imports the demo in headless Godot and runs
+`cargo test` runs the unit tests. To release, raise `version` in `Cargo.toml` and merge to main. The release workflow sees that tag v<version>
+does not exist yet, builds the plugin for Linux (x86_64 and arm64), Windows and macOS, checks that a fresh project
+loads it, creates the release and its tag, and updates the `asset-library` branch for the Godot Asset Library. CI also builds the plugin, imports the demo in headless Godot and runs
 `demo/tests/smoke.gd`, which checks that a p'lisp script moves a node, keeps its state, stops an endless loop, and
 moves the demo's player.
 

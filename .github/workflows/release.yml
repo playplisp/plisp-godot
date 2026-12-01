@@ -1,12 +1,14 @@
 # Builds the plugin for every platform and publishes it as addons/plisp/, ready for the Godot Asset Library.
-# Runs only on a version tag (v0.1.0) or by hand, because macOS and Windows runners cost more than Linux.
+# To release, raise `version` in Cargo.toml and merge to main. On each push to main a small Linux job reads that
+# version; only when tag v<version> does not exist yet do the builds run (macOS and Windows runners cost more than
+# Linux), and the release creates the tag. A pushed v* tag also releases.
 # Output: a GitHub release with plisp-godot-<tag>.zip, and a commit on the asset-library branch that holds
 # only addons/plisp/ (the Asset Library downloads that commit).
 name: release
 on:
   push:
+    branches: [main]
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,7 +18,35 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version released yet?
+        id: v
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+            release=true
+          else
+            tag="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              release=false
+              echo "$tag is already released; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+            else
+              release=true
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
+    if: needs.version.outputs.release == 'true'
     strategy:
       fail-fast: true
       matrix:
@@ -67,11 +97,13 @@ jobs:
           if-no-files-found: error
 
   package:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -111,11 +143,10 @@ jobs:
       - name: Zip
         id: zip
         run: |
-          name="plisp-godot-${GITHUB_REF_NAME//\//-}.zip"
+          name="plisp-godot-$TAG.zip"
           (cd dist && zip -qr "../$name" addons)
           echo "name=$name" >> "$GITHUB_OUTPUT"
       - name: Commit to the asset-library branch
-        if: startsWith(github.ref, 'refs/tags/')
         run: |
           git config user.name "p'lisp"
           git config user.email "hello@playplisp.com"
@@ -134,16 +165,15 @@ jobs:
           # Shown on GitHub, but left out of the download, so installing adds only addons/plisp/.
           printf '/README.md export-ignore\n/LICENSE export-ignore\n/.gitattributes export-ignore\n' > lib/.gitattributes
           git -C lib add -A
-          git -C lib diff --cached --quiet || git -C lib commit -qm "plisp-godot ${GITHUB_REF_NAME}"
+          git -C lib diff --cached --quiet || git -C lib commit -qm "plisp-godot $TAG"
           git -C lib push origin asset-library
           echo "Asset Library download commit: $(git -C lib rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
       - name: GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${{ steps.zip.outputs.name }}" --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.zip.outputs.name }}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "${{ steps.zip.outputs.name }}" --title "$GITHUB_REF_NAME" --generate-notes
+            gh release create "$TAG" "${{ steps.zip.outputs.name }}" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
           fi
