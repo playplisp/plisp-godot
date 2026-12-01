@@ -23,6 +23,21 @@ changes on the next frame.
    exported release builds unless the project turns `plisp/nrepl/enabled_in_release` on, and it never binds to
    another interface.
 
+## Evaluating from inside Godot
+
+The same server also serves Godot's own editor, so no outside editor is needed:
+
+- **Evaluate the form at the cursor** in the script editor with Cmd+Enter (Ctrl+Enter on Windows and Linux). The
+  plugin finds the top-level form around the cursor, sends it to the running game, and shows the result next to
+  the line, then fades it out.
+- **A REPL panel** at the bottom of the editor (next to Output): a prompt that evaluates in the running game, with
+  history, the namespace of the open file selected by default, and printed output.
+- Both are an nREPL client inside the editor plugin, using the core's own bencode codec, talking to the game's
+  server on `127.0.0.1`. The editor and the game are separate processes, so this is the same path Calva takes.
+  When no game is running, both say so instead of failing.
+
+Calva and CIDER keep working against the same server.
+
 ## Steps you will be able to follow
 
 1. Run the demo with F5. The Output panel says `p'lisp: nREPL on 127.0.0.1:7888`.
@@ -38,18 +53,19 @@ changes on the next frame.
 1. Wait for the core's sessions and ops (N2) and auth (N3) to reach `main`, and for the public plisp repository to
    carry them.
 2. The Godot adapter: transport, evaluator, per-frame driver, project settings, `.nrepl-port`.
-3. A headless test: start the demo, connect from the test over TCP, eval `(def speed 900)`, and check that the
+3. In the editor: evaluate the form at the cursor (Cmd+Enter) and the REPL panel.
+4. A headless test: start the demo, connect from the test over TCP, eval `(def speed 900)`, and check that the
    player moves faster.
-4. README steps for Calva and CIDER.
+5. README steps for Godot's own REPL, Calva and CIDER.
 
 ## The demo recording (for Mastodon)
 
 When live eval works, record a short GIF on the Mac:
 
-- Layout: VS Code with Calva on the left two thirds, the running game docked on the right third, both visible
-  at once. Editor font at 20 pt or more, a light or high-contrast theme, nothing else on screen.
+- Layout: Godot's script editor on the left two thirds, the running game window on the right third, both visible
+  at once (eval with Cmd+Enter inside Godot; a second clip can show Calva). Editor font at 20 pt or more, a light or high-contrast theme, nothing else on screen.
 - Script, about 15 seconds: the player moves normally; the cursor goes to `(def speed 400)`, changes it to
-  `900`, and evaluates it (the Calva result `#'creeps.player/speed` flashes inline); the player visibly speeds
+  `900`, and evaluates it (the result `#'creeps.player/speed` shows next to the line); the player visibly speeds
   up; then evaluate a new `process` rule (for example the wrap-around edges) and walk off one edge to come back
   on the other. No file is saved during the recording.
 - Keep it under 10 MB and 800 px wide so Mastodon plays it inline.
