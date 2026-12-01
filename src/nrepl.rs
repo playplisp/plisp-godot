@@ -375,7 +375,6 @@ mod end_to_end {
 
     /// The whole path the editor and Calva take: TCP, framing, the core's server, the evaluator.
     #[test]
-    #[ignore = "needs plisp-nrepl's Server (LIB1-N4)"]
     fn eval_over_tcp() {
         rt::runtime().load("t.plisp", "(ns t.e2e) (def speed 400)").unwrap();
         let port = 17888;
