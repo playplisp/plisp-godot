@@ -317,7 +317,15 @@ pub fn make_repl_panel() -> Gd<godot::classes::Control> {
 
 // ---- picking the highlighter for open files ----------------------------------------------------------------
 
+/// The "p'lisp" item of a Syntax Highlighter menu on a visible path under `node`. The script editor moves each
+/// text editor's Edit menu into its own menu bar and shows only the current editor's, so a visible path means
+/// the current editor's menu.
 fn find_menu_item(node: Gd<godot::classes::Node>, depth: u32) -> Option<(Gd<godot::classes::PopupMenu>, i32)> {
+    if let Ok(ci) = node.clone().try_cast::<godot::classes::Control>() {
+        if !ci.is_visible() {
+            return None;
+        }
+    }
     if let Ok(menu) = node.clone().try_cast::<godot::classes::PopupMenu>() {
         for i in 0..menu.get_item_count() {
             if menu.get_item_text(i).to_string() == "p'lisp" {
@@ -326,7 +334,7 @@ fn find_menu_item(node: Gd<godot::classes::Node>, depth: u32) -> Option<(Gd<godo
             }
         }
     }
-    if depth > 12 {
+    if depth > 16 {
         return None;
     }
     let n = node.get_child_count_ex().include_internal(true).done();
@@ -341,30 +349,39 @@ fn find_menu_item(node: Gd<godot::classes::Node>, depth: u32) -> Option<(Gd<godo
 }
 
 /// Godot keeps each open file's highlighter in its own saved state, and a file first opened as plain text stays
-/// plain. For every open text editor that holds p'lisp (its first form is `(ns ...)`) and does not use the p'lisp
-/// highlighter yet, pick p'lisp from that editor's own Syntax Highlighter menu, once, so Godot saves the choice.
+/// plain. When the current editor holds p'lisp (its first form is `(ns ...)`) and does not use the p'lisp
+/// highlighter yet, pick p'lisp from its Syntax Highlighter menu, once, so Godot saves the choice itself.
 pub fn use_plisp_highlighter_on_open_files(switched: &mut std::collections::HashSet<i64>) {
     let Some(se) = EditorInterface::singleton().get_script_editor() else { return };
-    for ed in se.get_open_script_editors().iter_shared() {
-        let key = ed.instance_id().to_i64();
-        if switched.contains(&key) {
-            continue;
-        }
-        let Some(base) = ed.get_base_editor() else { continue };
-        let Ok(te) = base.try_cast::<TextEdit>() else { continue };
-        if te.get_syntax_highlighter().is_some_and(|h| h.try_cast::<PlispHighlighter>().is_ok()) {
-            switched.insert(key);
-            continue;
-        }
-        let text = te.get_text().to_string();
-        let first = text.lines().map(str::trim_start).find(|l| !l.is_empty() && !l.starts_with(';'));
-        if !first.is_some_and(|l| l.starts_with("(ns ")) {
-            continue;
-        }
+    if !se.is_visible_in_tree() {
+        return; // the Script screen is not showing; its menus are hidden, so try again when it is
+    }
+    let Some(ed) = se.get_current_editor() else { return };
+    let key = ed.instance_id().to_i64();
+    if switched.contains(&key) {
+        return;
+    }
+    let Some(base) = ed.get_base_editor() else { return };
+    let Ok(te) = base.try_cast::<TextEdit>() else { return };
+    if te.get_syntax_highlighter().is_some_and(|h| h.try_cast::<PlispHighlighter>().is_ok()) {
         switched.insert(key);
-        if let Some((mut menu, id)) = find_menu_item(ed.upcast(), 0) {
+        return;
+    }
+    let text = te.get_text().to_string();
+    let first = text.lines().map(str::trim_start).find(|l| !l.is_empty() && !l.starts_with(';'));
+    if !first.is_some_and(|l| l.starts_with("(ns ")) {
+        return;
+    }
+    switched.insert(key);
+    match find_menu_item(se.upcast(), 0) {
+        Some((mut menu, id)) => {
             menu.emit_signal("id_pressed", &[id.to_variant()]);
+            let now_plisp = te.get_syntax_highlighter().is_some_and(|h| h.try_cast::<PlispHighlighter>().is_ok());
+            godot_print!("p'lisp: switched an open .plisp file to the p'lisp highlighter (ok: {now_plisp})");
         }
+        None => godot_warn!(
+            "p'lisp: could not find the Syntax Highlighter menu; choose Edit > Syntax Highlighter > p'lisp once"
+        ),
     }
 }
 
