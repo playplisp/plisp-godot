@@ -272,7 +272,10 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
             // editor's "settings changed" notification, as EditorSettings::notify_changes does: the editor then
             // refreshes its list of text file extensions (so a double-click opens .plisp files) and rescans.
             settings.mark_setting_changed(key);
-            self.notify_pending = true;
+            // Not in a headless run (an import or a CI check): it quits right away, and a rescan still running
+            // then aborts the process.
+            let headless = godot::classes::DisplayServer::singleton().get_name().to_string() == "headless";
+            self.notify_pending = !headless;
             self.base_mut().set_process(true);
         }
     }

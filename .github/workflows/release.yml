@@ -127,7 +127,7 @@ jobs:
             git worktree add --detach lib
             git -C lib checkout --orphan asset-library
           fi
-          git -C lib rm -rq --ignore-unmatch .
+          git -C lib rm -rqf --ignore-unmatch .
           cp -r dist/addons lib/addons
           cp LICENSE lib/LICENSE
           cp addons/plisp/README.md lib/README.md
