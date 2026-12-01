@@ -16,8 +16,9 @@ changes on the next frame.
    - an `Evaluator`: evals go into the same runtime the scripts use, in the session's namespace, under the same
      step budget, and `println` output goes to Godot's Output panel as well as the editor;
    - `now_ms` for `Server::tick`, called once per frame.
-3. **Why a def is enough.** Scripts look up their functions and vars on every call, so `(def speed 900)` or a new
-   `(defn process ...)` takes effect on the next frame, with each node's state kept.
+3. **Why a def is enough.** A function body reads a var such as `speed` each time it runs, so `(def speed 900)`
+   takes effect on the next frame. `PlispNode` caches its lifecycle functions, so after each nREPL eval it looks
+   them up again, and a new `(defn process ...)` also takes effect on the next frame. Each node keeps its state.
 4. **Safety.** Loopback only, so the auth mode is `Loopback` (an editor on the same machine). The server is off in
    exported release builds unless the project turns `plisp/nrepl/enabled_in_release` on, and it never binds to
    another interface.
