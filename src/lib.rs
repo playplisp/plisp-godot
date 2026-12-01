@@ -218,8 +218,12 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
         if !current.split(',').any(|e| e.trim() == "plisp") {
             let next = if current.trim().is_empty() { "plisp".to_string() } else { format!("{current},plisp") };
             settings.set_setting(key, &GString::from(next.as_str()).to_variant());
+            // The editor's first scan may still be running, and it already sees the new extension. Only
+            // ask for a scan when none is running, and after this frame, never in the middle of setup.
             if let Some(mut fs) = godot::classes::EditorInterface::singleton().get_resource_filesystem() {
-                fs.scan();
+                if !fs.is_scanning() {
+                    fs.call_deferred("scan", &[]);
+                }
             }
             godot_print!("p'lisp: .plisp files now show in the FileSystem dock (restart the editor if they don't yet)");
         }
