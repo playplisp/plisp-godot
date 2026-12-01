@@ -204,6 +204,8 @@ mod tests {
 #[derive(GodotClass)]
 #[class(tool, init, base = EditorPlugin)]
 pub struct PlispEditorPlugin {
+    /// The editor still has to hear that its settings changed (sent from a normal frame, see `process`).
+    notify_pending: bool,
     base: Base<godot::classes::EditorPlugin>,
 }
 
@@ -218,17 +220,31 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
         if !current.split(',').any(|e| e.trim() == "plisp") {
             let next = if current.trim().is_empty() { "plisp".to_string() } else { format!("{current},plisp") };
             settings.set_setting(key, &GString::from(next.as_str()).to_variant());
-            // set_setting alone does not tell the editor. Mark the setting changed and send the editor's
-            // "settings changed" notification, as EditorSettings::notify_changes does: the editor then refreshes
-            // its list of text file extensions (so a double-click opens .plisp files) and rescans by itself.
-            // Deferred, so it never lands in the middle of the editor's setup.
+            // set_setting alone does not tell the editor. Mark the setting changed, and later send the
+            // editor's "settings changed" notification, as EditorSettings::notify_changes does: the editor then
+            // refreshes its list of text file extensions (so a double-click opens .plisp files) and rescans.
             settings.mark_setting_changed(key);
-            if let Some(tree) = self.base().get_tree() {
-                if let Some(mut root) = tree.get_root() {
-                    root.call_deferred("propagate_notification", &[10000i32.to_variant()]);
-                }
-            }
-            godot_print!("p'lisp: .plisp files now show in the FileSystem dock and open in the script editor");
+            self.notify_pending = true;
+            self.base_mut().set_process(true);
         }
+    }
+
+    /// Sends the notification from an ordinary frame once the editor's own scan is done. Not deferred: the
+    /// rescan it starts opens a progress dialog, which Godot refuses during a deferred-call flush.
+    fn process(&mut self, _delta: f64) {
+        if !self.notify_pending {
+            self.base_mut().set_process(false);
+            return;
+        }
+        let ei = godot::classes::EditorInterface::singleton();
+        if ei.get_resource_filesystem().is_some_and(|fs| fs.is_scanning()) {
+            return;
+        }
+        self.notify_pending = false;
+        self.base_mut().set_process(false);
+        if let Some(mut root) = self.base().get_tree().and_then(|t| t.get_root()) {
+            root.propagate_notification(10000);
+        }
+        godot_print!("p'lisp: .plisp files now show in the FileSystem dock and open in the script editor");
     }
 }
