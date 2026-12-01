@@ -18,6 +18,16 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_PORT: u16 = 7888;
 
+/// How to run the project on this computer: Godot's shortcut is Cmd+B on macOS and F5 elsewhere.
+pub fn run_hint() -> &'static str {
+    if cfg!(target_os = "macos") { "click ▶ at the top right, or press Cmd+B" } else { "click ▶ at the top right, or press F5" }
+}
+
+/// The eval-at-cursor shortcut on this computer.
+pub fn eval_hint() -> &'static str {
+    if cfg!(target_os = "macos") { "Cmd+Enter" } else { "Ctrl+Enter" }
+}
+
 // ---- framing ---------------------------------------------------------------------------------------------------
 
 /// The length of the one bencode value at the start of `b`, or None when it is not complete yet.
@@ -283,7 +293,7 @@ fn bytes(s: &str) -> B {
 /// eval-at-cursor and REPL panel; Calva and CIDER speak the same protocol.
 pub fn eval_remote(port: u16, code: &str, ns: Option<&str>, timeout: Duration) -> Result<Reply, String> {
     let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500))
-        .map_err(|_| "no running game: run the project first (▶, or F5; Cmd+B on a Mac)".to_string())?;
+        .map_err(|_| format!("no running game: run the project first ({})", run_hint()))?;
     stream.set_read_timeout(Some(Duration::from_millis(100))).ok();
     let mut msg = Dict::new();
     msg.insert(b"op".to_vec(), bytes("eval"));
