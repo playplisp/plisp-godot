@@ -41,3 +41,15 @@ changes on the next frame.
 3. A headless test: start the demo, connect from the test over TCP, eval `(def speed 900)`, and check that the
    player moves faster.
 4. README steps for Calva and CIDER.
+
+## The demo recording (for Mastodon)
+
+When live eval works, record a short GIF on the Mac:
+
+- Layout: VS Code with Calva on the left two thirds, the running game docked on the right third, both visible
+  at once. Editor font at 20 pt or more, a light or high-contrast theme, nothing else on screen.
+- Script, about 15 seconds: the player moves normally; the cursor goes to `(def speed 400)`, changes it to
+  `900`, and evaluates it (the Calva result `#'creeps.player/speed` flashes inline); the player visibly speeds
+  up; then evaluate a new `process` rule (for example the wrap-around edges) and walk off one edge to come back
+  on the other. No file is saved during the recording.
+- Keep it under 10 MB and 800 px wide so Mastodon plays it inline.
