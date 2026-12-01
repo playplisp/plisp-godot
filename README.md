@@ -7,7 +7,22 @@ This is an early build (stage 1). A `PlispNode` runs a `.plisp` script for its p
 file the running game picks up the new code. The demo is Godot's own *Dodge the Creeps*, with the player's
 movement rewritten in p'lisp.
 
+## Install
+
+In the Godot editor, open the **AssetLib** tab, search for **p'lisp**, and choose **Download**, then **Install**.
+This adds `addons/plisp/` to your project, with the plugin built for Windows, macOS and Linux. Restart the editor
+once so it loads.
+
+You can also download `plisp-godot-<version>.zip` from the
+[releases page](https://github.com/playplisp/plisp-godot/releases) and unzip it into your project folder. On a Mac, a zip from the browser is quarantined and Godot cannot load the
+plugin from it until you clear that once: `xattr -dr com.apple.quarantine addons/plisp/bin` in your project
+folder. The AssetLib download does not need this.
+
+Then add a **PlispNode** to a scene and set its **Script Path** to a `.plisp` file (see *Writing a script* below).
+
 ## Try the demo
+
+The demo builds the plugin from source, so you can change it too.
 
 You need [Rust](https://rustup.rs) and [Godot 4.7](https://godotengine.org/download) (the standard build, not .NET).
 
@@ -113,11 +128,11 @@ An endless loop does not freeze the game: each call stops after 5 million steps 
   any script's namespace and look at live node state. This waits for the shared p'lisp nREPL core.
 - **Attach Script**: p'lisp as a real Godot script language, so a `.plisp` file attaches to any node like a
   GDScript file, with exported variables in the Inspector.
-- Prebuilt libraries for Windows, macOS and Linux, so you don't need Rust to try it.
 
 ## Tests
 
-`cargo test` runs the unit tests. CI also builds the plugin, imports the demo in headless Godot and runs
+`cargo test` runs the unit tests. A version tag (`v0.1.0`) runs the release workflow: it builds the plugin
+for Linux (x86_64 and arm64), Windows and macOS, checks that a fresh project loads it, and publishes the zip. CI also builds the plugin, imports the demo in headless Godot and runs
 `demo/tests/smoke.gd`, which checks that a p'lisp script moves a node, keeps its state, stops an endless loop, and
 moves the demo's player.
 
