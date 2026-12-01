@@ -53,6 +53,20 @@ You need [Rust](https://rustup.rs) and [Godot 4.7](https://godotengine.org/downl
    `process`, change the line `(g/set! self :position [(clamp x 0 w) (clamp y 0 h)])` to
    `(g/set! self :position [(mod x w) (mod y h)])` and save. Walk off the right edge and you come back on the left.
 
+## Editing p'lisp in Godot
+
+The plugin turns Godot's script editor into a Lisp editor for `.plisp` files:
+
+- **Syntax colours** from your editor theme: comments, strings, numbers, keywords (`:hits`) and special forms
+  (`defn`, `let`, `if` ...).
+- **Rainbow brackets**: each nesting level has its own colour.
+- **Parinfer** (indent mode): closing brackets follow indentation. Type `(defn f [x]`, press Enter, type
+  `(inc x` and the `))` appear by themselves. Indent or dedent a line and the brackets move with it. Undo takes
+  back the last bracket change. Turn it off with the editor setting `plisp/editor/parinfer`.
+- Two-space indentation, and no automatic closing brackets (parinfer adds them).
+
+If a `.plisp` file opens without colours, choose **Edit > Syntax Highlighter > p'lisp** once; Godot remembers it.
+
 ## Writing a script
 
 A script is a namespace. Add a `PlispNode` as a child of any node and set its **Script Path**. The script

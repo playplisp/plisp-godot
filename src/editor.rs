@@ -1,0 +1,162 @@
+//! The script editor for `.plisp` files: syntax colours with rainbow brackets, and parinfer.
+//!
+//! `PlispHighlighter` is registered with Godot's script editor, which offers it for files whose extension is
+//! `plisp` (and in Edit > Syntax Highlighter). While a file uses it, it also runs parinfer's indent mode on
+//! every edit, so closing brackets follow indentation. Turn parinfer off with the editor setting
+//! `plisp/editor/parinfer`.
+
+use crate::lisp_text::{self, Kind, LineStart};
+use godot::classes::{EditorInterface, EditorSyntaxHighlighter, IEditorSyntaxHighlighter, TextEdit};
+use godot::prelude::*;
+use std::cell::{Cell, RefCell};
+
+pub const PARINFER_SETTING: &str = "plisp/editor/parinfer";
+
+/// Rainbow bracket colours, readable on Godot's dark and light editor themes.
+const RAINBOW: [&str; 6] = ["#e5a50a", "#4fb3bf", "#e66b5b", "#6aa0ff", "#c9a227", "#b08cd9"];
+
+#[derive(GodotClass)]
+#[class(tool, init, base = EditorSyntaxHighlighter)]
+pub struct PlispHighlighter {
+    /// Line start states, for the text version they were computed from.
+    starts: RefCell<(i64, Vec<LineStart>)>,
+    /// The text edit whose edits run parinfer (connected once).
+    connected: Cell<Option<InstanceId>>,
+    base: Base<EditorSyntaxHighlighter>,
+}
+
+fn color(key: &str, fallback: &str) -> Color {
+    let v = EditorInterface::singleton()
+        .get_editor_settings()
+        .map(|s| s.get_setting(&format!("text_editor/theme/highlighting/{key}")))
+        .unwrap_or_default();
+    v.try_to::<Color>().unwrap_or_else(|_| Color::from_html(fallback).unwrap_or(Color::WHITE))
+}
+
+fn kind_color(k: Kind) -> Color {
+    match k {
+        Kind::Plain => color("text_color", "#cdcfd2"),
+        Kind::Comment => color("comment_color", "#808080"),
+        Kind::Str => color("string_color", "#ffeda1"),
+        Kind::Number => color("number_color", "#a1ffe0"),
+        Kind::Keyword => color("member_variable_color", "#bce0ff"),
+        Kind::Special => color("keyword_color", "#ff7085"),
+        Kind::Bracket(d) => Color::from_html(RAINBOW[d as usize % 6]).unwrap_or(Color::WHITE),
+    }
+}
+
+#[godot_api]
+impl IEditorSyntaxHighlighter for PlispHighlighter {
+    fn get_name(&self) -> GString {
+        "p'lisp".into()
+    }
+
+    fn get_supported_languages(&self) -> PackedStringArray {
+        PackedStringArray::from(&[GString::from("plisp"), GString::from("p'lisp")])
+    }
+
+    fn create(&self) -> Option<Gd<EditorSyntaxHighlighter>> {
+        Some(PlispHighlighter::new_gd().upcast())
+    }
+
+    fn get_line_syntax_highlighting(&self, line: i32) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let Some(te) = self.base().get_text_edit() else { return out };
+        self.hook_parinfer(&te);
+        let version = te.get_version() as i64;
+        {
+            let cache = self.starts.borrow();
+            if cache.0 != version || cache.1.len() != te.get_line_count() as usize + 1 {
+                drop(cache);
+                let lines: Vec<String> = (0..te.get_line_count()).map(|i| te.get_line(i).to_string()).collect();
+                let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+                *self.starts.borrow_mut() = (version, lisp_text::line_starts(&refs));
+            }
+        }
+        let st = self.starts.borrow().1.get(line as usize).copied().unwrap_or_default();
+        let text = te.get_line(line).to_string();
+        // Columns are characters; Godot wants a colour where each run starts, and the plain colour after it.
+        let plain = kind_color(Kind::Plain);
+        let mut runs: Vec<(usize, usize, Kind)> = Vec::new();
+        lisp_text::scan_line(&text, st, &mut |c, n, k| runs.push((c, n, k)));
+        let mut set = |col: usize, c: Color| {
+            let mut d = VarDictionary::new();
+            d.set("color", c);
+            out.set(col as i64, d);
+        };
+        set(0, plain);
+        for (c, n, k) in runs {
+            set(c, kind_color(k));
+            set(c + n, plain);
+        }
+        out
+    }
+}
+
+thread_local! {
+    /// The text from before the last parinfer edit: seeing it again means the user pressed Undo.
+    static BEFORE_FIX: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+fn parinfer_on() -> bool {
+    EditorInterface::singleton()
+        .get_editor_settings()
+        .map(|s| s.get_setting(PARINFER_SETTING))
+        .map(|v| v.try_to::<bool>().unwrap_or(true))
+        .unwrap_or(true)
+}
+
+/// Run parinfer on `te` and apply only the lines that change, as one undo step.
+fn run_parinfer(mut te: Gd<TextEdit>) {
+    if !parinfer_on() {
+        return;
+    }
+    let lines: Vec<String> = (0..te.get_line_count()).map(|i| te.get_line(i).to_string()).collect();
+    // After an Undo that took back our own fix, leave the text alone, so Undo keeps working.
+    let undone = BEFORE_FIX.with(|b| b.borrow().as_ref() == Some(&lines));
+    if undone {
+        BEFORE_FIX.with(|b| *b.borrow_mut() = None);
+        return;
+    }
+    let cursor = Some((te.get_caret_line() as usize, te.get_caret_column() as usize));
+    let fixed = lisp_text::parinfer_indent(&lines, cursor);
+    if fixed == lines {
+        return;
+    }
+    BEFORE_FIX.with(|b| *b.borrow_mut() = Some(lines.clone()));
+    let (cl, cc) = (te.get_caret_line(), te.get_caret_column());
+    te.begin_complex_operation();
+    for (i, (old, new)) in lines.iter().zip(fixed.iter()).enumerate() {
+        if old != new {
+            te.set_line(i as i32, new.as_str());
+        }
+    }
+    te.end_complex_operation();
+    te.set_caret_line(cl);
+    te.set_caret_column(cc);
+}
+
+impl PlispHighlighter {
+    fn hook_parinfer(&self, te: &Gd<TextEdit>) {
+        if self.connected.get() == Some(te.instance_id()) {
+            return;
+        }
+        self.connected.set(Some(te.instance_id()));
+        // Lisp style for this editor: two spaces, never tabs (parinfer counts columns), and no automatic
+        // closing brackets, which parinfer adds itself.
+        if let Ok(mut ce) = te.clone().try_cast::<godot::classes::CodeEdit>() {
+            ce.set_indent_using_spaces(true);
+            ce.set_indent_size(2);
+            if parinfer_on() {
+                ce.set_auto_brace_completion_enabled(false);
+            }
+        }
+        let id = te.instance_id();
+        let callable = Callable::from_fn("plisp_parinfer", move |_args: &[&Variant]| {
+            if let Ok(te) = Gd::<TextEdit>::try_from_instance_id(id) {
+                run_parinfer(te);
+            }
+        });
+        te.clone().connect("text_changed", &callable);
+    }
+}

@@ -3,6 +3,8 @@
 
 mod api;
 mod convert;
+mod editor;
+mod lisp_text;
 mod pins;
 mod rt;
 
@@ -206,15 +208,26 @@ mod tests {
 pub struct PlispEditorPlugin {
     /// The editor still has to hear that its settings changed (sent from a normal frame, see `process`).
     notify_pending: bool,
+    highlighter: Option<Gd<editor::PlispHighlighter>>,
     base: Base<godot::classes::EditorPlugin>,
 }
 
 #[godot_api]
 impl godot::classes::IEditorPlugin for PlispEditorPlugin {
     fn enter_tree(&mut self) {
+        // Colours, rainbow brackets and parinfer for .plisp files in the script editor.
+        let highlighter = editor::PlispHighlighter::new_gd();
+        if let Some(mut se) = godot::classes::EditorInterface::singleton().get_script_editor() {
+            se.register_syntax_highlighter(&highlighter);
+        }
+        self.highlighter = Some(highlighter);
         let Some(mut settings) = godot::classes::EditorInterface::singleton().get_editor_settings() else {
             return;
         };
+        if !settings.has_setting(editor::PARINFER_SETTING) {
+            settings.set_setting(editor::PARINFER_SETTING, &true.to_variant());
+            settings.set_initial_value(editor::PARINFER_SETTING, &true.to_variant(), false);
+        }
         let key = "docks/filesystem/textfile_extensions";
         let current = settings.get_setting(key).to::<GString>().to_string();
         if !current.split(',').any(|e| e.trim() == "plisp") {
@@ -226,6 +239,14 @@ impl godot::classes::IEditorPlugin for PlispEditorPlugin {
             settings.mark_setting_changed(key);
             self.notify_pending = true;
             self.base_mut().set_process(true);
+        }
+    }
+
+    fn exit_tree(&mut self) {
+        if let Some(h) = self.highlighter.take() {
+            if let Some(mut se) = godot::classes::EditorInterface::singleton().get_script_editor() {
+                se.unregister_syntax_highlighter(&h);
+            }
         }
     }
 
