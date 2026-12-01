@@ -1,0 +1,17 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = 4.5
+reloadable = true
+
+[libraries]
+linux.debug.x86_64 = "res://addons/plisp/bin/libplisp_godot.linux.x86_64.so"
+linux.release.x86_64 = "res://addons/plisp/bin/libplisp_godot.linux.x86_64.so"
+linux.debug.arm64 = "res://addons/plisp/bin/libplisp_godot.linux.arm64.so"
+linux.release.arm64 = "res://addons/plisp/bin/libplisp_godot.linux.arm64.so"
+windows.debug.x86_64 = "res://addons/plisp/bin/plisp_godot.windows.x86_64.dll"
+windows.release.x86_64 = "res://addons/plisp/bin/plisp_godot.windows.x86_64.dll"
+macos.debug = "res://addons/plisp/bin/libplisp_godot.macos.universal.dylib"
+macos.release = "res://addons/plisp/bin/libplisp_godot.macos.universal.dylib"
+
+[icons]
+PlispNode = "res://addons/plisp/icon.svg"
