@@ -1,0 +1,136 @@
+# Builds the plugin for every platform and publishes it as addons/plisp/, ready for the Godot Asset Library.
+# Runs only on a version tag (v0.1.0) or by hand, because macOS and Windows runners cost more than Linux.
+# Output: a GitHub release with plisp-godot-<tag>.zip, and a commit on the asset-library branch that holds
+# only addons/plisp/ (the Asset Library downloads that commit).
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.7.1
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            out: libplisp_godot.linux.x86_64.so
+            built: target/release/libplisp_godot.so
+          - os: ubuntu-22.04-arm
+            out: libplisp_godot.linux.arm64.so
+            built: target/release/libplisp_godot.so
+          - os: windows-latest
+            out: plisp_godot.windows.x86_64.dll
+            built: target/release/plisp_godot.dll
+          - os: macos-latest
+            out: libplisp_godot.macos.universal.dylib
+            built: universal
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          cargo build --release
+          mkdir -p out
+          cp "${{ matrix.built }}" "out/${{ matrix.out }}"
+      - name: Build (macOS, both architectures in one file)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          mkdir -p out
+          lipo -create \
+            target/aarch64-apple-darwin/release/libplisp_godot.dylib \
+            target/x86_64-apple-darwin/release/libplisp_godot.dylib \
+            -output "out/${{ matrix.out }}"
+          codesign --force --sign - "out/${{ matrix.out }}"
+          lipo -info "out/${{ matrix.out }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.out }}
+          path: out/${{ matrix.out }}
+          if-no-files-found: error
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
+      - name: Assemble addons/plisp
+        run: |
+          mkdir -p dist/addons
+          cp -r addons/plisp dist/addons/plisp
+          mkdir -p dist/addons/plisp/bin
+          cp built/* dist/addons/plisp/bin/
+          ls -l dist/addons/plisp dist/addons/plisp/bin
+      - name: Check that a fresh project loads the plugin
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
+          mkdir -p check
+          cp -r dist/addons check/
+          printf 'config_version=5\n\n[application]\nconfig/name="check"\n' > check/project.godot
+          cat > check/check.gd <<'GD'
+          extends SceneTree
+          func _init():
+              var ok = ClassDB.class_exists("PlispNode")
+              print("PlispNode registered: ", ok)
+              quit(0 if ok else 1)
+          GD
+          ./godot --headless --path check --import || true
+          ./godot --headless --path check -s res://check.gd
+      - name: Zip
+        id: zip
+        run: |
+          name="plisp-godot-${GITHUB_REF_NAME}.zip"
+          (cd dist && zip -qr "../$name" addons)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "${{ steps.zip.outputs.name }}" --title "$GITHUB_REF_NAME" --generate-notes
+      - name: Commit to the asset-library branch
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git config user.name "p'lisp"
+          git config user.email "hello@playplisp.com"
+          if git ls-remote --exit-code --heads origin asset-library >/dev/null; then
+            git fetch origin asset-library
+            git worktree add lib origin/asset-library
+            git -C lib checkout -B asset-library
+          else
+            git worktree add --detach lib
+            git -C lib checkout --orphan asset-library
+          fi
+          git -C lib rm -rq --ignore-unmatch .
+          cp -r dist/addons lib/addons
+          cp LICENSE lib/LICENSE
+          cp addons/plisp/README.md lib/README.md
+          git -C lib add -A
+          git -C lib commit -qm "plisp-godot ${GITHUB_REF_NAME}"
+          git -C lib push origin asset-library
+          echo "Asset Library download commit: $(git -C lib rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
