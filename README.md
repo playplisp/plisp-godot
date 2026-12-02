@@ -20,7 +20,10 @@ You can also download `plisp-godot-<version>.zip` from the
 plugin from it until you clear that once: `xattr -dr com.apple.quarantine addons/plisp/bin` in your project
 folder. The AssetLib download does not need this.
 
-Then add a **PlispNode** to a scene and set its **Script Path** to a `.plisp` file (see *Writing a script* below).
+Then open `addons/plisp/examples/hello.tscn` and run it. [Getting started](docs/getting-started.md) walks through
+the example and live editing in five minutes. To use p'lisp in your own scene, add a **PlispNode** and set its
+**Script Path** to a `.plisp` file (see *Writing a script* below). When you export, add `*.plisp` to the export
+preset's non-resource filter.
 
 ## Try the demo
 
