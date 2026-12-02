@@ -8,4 +8,4 @@ cp -r "$2" "$project/addons"
 printf 'config_version=5\n\n[application]\nconfig/name="check"\n' > "$project/project.godot"
 cp "$here/check.gd" "$project/check.gd"
 "$1" --headless --path "$project" --import || true
-"$1" --headless --path "$project" -s res://check.gd
+"$1" --headless --fixed-fps 60 --path "$project" -s res://check.gd
