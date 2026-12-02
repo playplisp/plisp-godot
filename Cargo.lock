@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "plisp-godot"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "calc-core",
  "godot",

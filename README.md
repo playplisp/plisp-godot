@@ -60,8 +60,8 @@ You need [Rust](https://rustup.rs) and [Godot 4.7](https://godotengine.org/downl
    You should be able to move the player with the arrow keys, exactly like the original game. The movement
    code you are using is `demo/player.plisp`, not GDScript.
 
-5. Leave the game running. Double-click `player.plisp` in the FileSystem dock (or open `demo/player.plisp` in any text editor) and change `(def speed 400)` to
-   `(def speed 900)`. Save.
+5. Leave the game running. Double-click `player.plisp` in the FileSystem dock (or open `demo/player.plisp` in any text editor) and on the
+   `speed` line change `400` to `900`. Save.
    Within a quarter of a second the player moves more than twice as fast. The Output panel in Godot says
    `p'lisp: reloaded res://player.plisp`. The game did not restart.
 
@@ -111,6 +111,26 @@ drives the parent node, which it receives as `self`.
 
 `ready`, `process` and `physics-process` are all optional. Each one gets the node's state and returns the next
 state, so a script needs no atoms for it.
+
+### Fields in the Inspector
+
+Mark a def with a schema and it shows on the PlispNode in the Inspector, like `@export` in GDScript:
+
+```clojure
+(def ^{:export [:double {:min 0 :max 2000 :export/suffix "px/s"}]} speed 400)   ; a slider from 0 to 2000
+(def ^{:export [:enum :easy :hard]} level :easy)                                ; a drop-down
+(def ^:export lives 3)                                                           ; an int, from the default
+```
+
+The script reads the node's value from its state, `(:speed state)`. A value you set in the Inspector is saved with
+the scene and checked against the schema. A field you leave alone follows the def, so changing the def in the file
+or at the REPL changes the game at once. While the game runs, the **Remote** tab of the Scene dock shows and edits
+the live values.
+
+Schemas are Malli-style data: `:boolean`, `:int`, `:double` (with `:min`, `:max`, `:export/step`,
+`:export/suffix`), `:string` (`:export/multiline`), `:keyword`, `[:enum ...]`, `:engine/vector2`,
+`:engine/vector2i`, `:engine/vector3`, `:engine/color` and `[:engine/file "*.png"]`. `:export/group "Movement"`
+puts a field in an Inspector group. A schema the Inspector can't show gets one line in the Output panel.
 
 | Call | What it does |
 |---|---|
