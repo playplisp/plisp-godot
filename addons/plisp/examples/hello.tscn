@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[node name="Hello" type="Node2D"]
+
+[node name="Help" type="Label" parent="."]
+offset_left = 24.0
+offset_top = 16.0
+offset_right = 824.0
+offset_bottom = 64.0
+text = "Arrow keys move the square. Edit addons/plisp/examples/hello.plisp and save while this runs."
+
+[node name="Player" type="Polygon2D" parent="."]
+position = Vector2(480, 300)
+color = Color(0.243, 0.941, 1, 1)
+polygon = PackedVector2Array(-24, -24, 24, -24, 24, 24, -24, 24)
+
+[node name="Brain" type="PlispNode" parent="Player"]
+script_path = "res://addons/plisp/examples/hello.plisp"

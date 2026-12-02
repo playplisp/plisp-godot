@@ -1,0 +1,15 @@
+;; A first p'lisp script. The PlispNode named Brain runs it for its parent, the square.
+;; Run the scene, then change speed below and save: the square speeds up without a restart.
+(ns examples.hello
+  (:require [plisp.godot :as g]))
+
+(def speed 300)
+
+(defn ready [self state]
+  (g/print "p'lisp: hello from" (g/get self :name))
+  (assoc state :frames 0))
+
+(defn process [self state delta]
+  (let [dir (g/input-vector "ui_left" "ui_right" "ui_up" "ui_down")]
+    (g/set! self :position (g/v+ (g/get self :position) (g/v* dir (* speed delta))))
+    (update state :frames inc)))

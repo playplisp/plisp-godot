@@ -62,15 +62,23 @@ jobs:
           - os: ubuntu-22.04
             out: libplisp_godot.linux.x86_64.so
             built: target/release/libplisp_godot.so
+            godot_zip: linux.x86_64.zip
+            godot_bin: Godot_v4.7.1-stable_linux.x86_64
           - os: ubuntu-22.04-arm
             out: libplisp_godot.linux.arm64.so
             built: target/release/libplisp_godot.so
+            godot_zip: linux.arm64.zip
+            godot_bin: Godot_v4.7.1-stable_linux.arm64
           - os: windows-latest
             out: plisp_godot.windows.x86_64.dll
             built: target/release/plisp_godot.dll
+            godot_zip: win64.exe.zip
+            godot_bin: Godot_v4.7.1-stable_win64_console.exe
           - os: macos-latest
             out: libplisp_godot.macos.universal.dylib
             built: universal
+            godot_zip: macos.universal.zip
+            godot_bin: Godot.app/Contents/MacOS/Godot
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -98,6 +106,14 @@ jobs:
             -output "out/${{ matrix.out }}"
           codesign --force --sign - "out/${{ matrix.out }}"
           lipo -info "out/${{ matrix.out }}"
+      - name: Install the addon in a fresh project and run its example (this platform's Godot)
+        shell: bash
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_${{ matrix.godot_zip }}"
+          mkdir godot && (cd godot && unzip -q ../godot.zip)
+          mkdir -p addon && cp -r addons/plisp addon/plisp && mkdir -p addon/plisp/bin
+          cp "out/${{ matrix.out }}" addon/plisp/bin/
+          .github/check/check-addon.sh "godot/${{ matrix.godot_bin }}" addon
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.out }}
@@ -131,23 +147,6 @@ jobs:
           file plisp_godot.windows.x86_64.dll | grep -q 'PE32+.*x86-64'
           file libplisp_godot.macos.universal.dylib | grep -q 'arm64'
           file libplisp_godot.macos.universal.dylib | grep -q 'x86_64'
-      - name: Check that a fresh project loads the plugin
-        run: |
-          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          unzip -q godot.zip
-          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
-          mkdir -p check
-          cp -r dist/addons check/
-          printf 'config_version=5\n\n[application]\nconfig/name="check"\n' > check/project.godot
-          cat > check/check.gd <<'GD'
-          extends SceneTree
-          func _init():
-              var ok = ClassDB.class_exists("PlispNode")
-              print("PlispNode registered: ", ok)
-              quit(0 if ok else 1)
-          GD
-          ./godot --headless --path check --import || true
-          ./godot --headless --path check -s res://check.gd
       - name: Zip
         id: zip
         run: |

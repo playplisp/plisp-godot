@@ -36,3 +36,8 @@ jobs:
         run: ./godot --headless --path demo --import || true
       - name: Smoke test in headless Godot
         run: ./godot --headless --path demo -s res://tests/smoke.gd
+      - name: Install the addon in a fresh project and run its example
+        run: |
+          mkdir -p addon && cp -r addons/plisp addon/plisp && mkdir -p addon/plisp/bin
+          cp target/release/libplisp_godot.so addon/plisp/bin/libplisp_godot.linux.x86_64.so
+          .github/check/check-addon.sh "$PWD/godot" addon
