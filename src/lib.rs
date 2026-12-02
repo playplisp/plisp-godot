@@ -51,6 +51,8 @@ pub struct PlispNode {
     /// Values set in the Inspector or saved in the scene, by property name. An export without one follows its
     /// def, so editing the def (in the file or at the REPL) changes the node.
     values: std::collections::HashMap<String, Variant>,
+    /// Each export's def value at the last sync, to see when a reload or REPL eval changed the default.
+    defaults: std::collections::HashMap<String, Value>,
     running: bool,
     base: Base<Node>,
 }
@@ -73,6 +75,7 @@ impl INode for PlispNode {
             exports: Vec::new(),
             exports_from: (String::new(), 0),
             values: std::collections::HashMap::new(),
+            defaults: std::collections::HashMap::new(),
             running: false,
             base,
         }
@@ -165,7 +168,7 @@ impl INode for PlispNode {
                     out.push(godot::meta::PropertyInfo::new_group(g, ""));
                 }
             }
-            out.push(property_info(e));
+            out.push(property_info(e, self.values.contains_key(&e.prop)));
         }
         out
     }
@@ -255,7 +258,12 @@ impl PlispNode {
         if self.failed {
             return;
         }
-        match rt::runtime().call(f, args) {
+        // Let the script read this node's own properties while it runs: Godot calls back into get_property.
+        let result = {
+            let _guard = self.base_mut();
+            rt::runtime().call(f, args)
+        };
+        match result {
             Ok(next) => self.state = next,
             Err(e) => {
                 // Stop calling until the script changes, so one error is printed once, not every frame.
@@ -314,25 +322,44 @@ impl PlispNode {
         }
         self.exports_from = (path.clone(), m);
         let Some(file) = FileAccess::open(&self.script_path, ModeFlags::READ) else { return false };
-        let (list, warnings) = exports::read(&file.get_as_text().to_string());
+        let (mut list, warnings) = exports::read(&file.get_as_text().to_string());
         for w in warnings {
             godot_warn!("p'lisp: {path}: {w}");
         }
+        let taken = node_property_names();
+        list.retain(|e| {
+            let free = !taken.contains(&e.prop);
+            if !free {
+                godot_warn!("p'lisp: {path}: {}: Node already has a property {}; rename the def", e.name, e.prop);
+            }
+            free
+        });
         let changed = list != self.exports;
         self.exports = list;
         changed
     }
 
-    /// Put each export's value in the state: the Inspector's value if it has one, else the def's current value.
-    /// `all` also fills exports the state already has (when the node starts).
-    fn sync_exports(&mut self, all: bool) {
+    /// Keep the state's export keys in step with the rule shared with the Unity plugin: a node's own saved value
+    /// wins over the def; the def is only the default. `start` fills every key when the node starts. Later, when a
+    /// def's value changes (a reload, a REPL def), a node with no saved value that still holds the old default
+    /// moves to the new one; a value the script changed is game state and stays.
+    fn sync_exports(&mut self, start: bool) {
         let rt = rt::runtime();
         for e in self.exports.clone() {
             let key = Value::keyword(&e.name);
-            let v = match self.values.get(&e.prop) {
-                Some(saved) if all || convert::map_get(&self.state, &key).is_none() => value_of(&e, saved),
-                Some(_) => continue,
-                None => rt.resolve(&self.ns, &e.name).unwrap_or_else(|| e.default.clone()),
+            let def = rt.resolve(&self.ns, &e.name).unwrap_or_else(|| e.default.clone());
+            let old = self.defaults.insert(e.prop.clone(), def.clone());
+            let held = convert::map_get(&self.state, &key);
+            let v = match (self.values.get(&e.prop), held) {
+                (Some(saved), _) if start => value_of(&e, saved),
+                (Some(_), Some(_)) => continue,
+                (Some(saved), None) => value_of(&e, saved),
+                (None, None) => def,
+                (None, Some(_)) if start => def,
+                (None, Some(now)) => match old {
+                    Some(old) if !old.equiv(&def) && now.equiv(&old) => def,
+                    _ => continue,
+                },
             };
             if let Some(why) = e.check(&v) {
                 godot_warn!("p'lisp: {why}");
@@ -361,6 +388,22 @@ impl PlispNode {
             self.reload();
         }
     }
+}
+
+/// The properties every PlispNode already has (Node's and its own), which an export must not hide.
+fn node_property_names() -> std::collections::HashSet<String> {
+    thread_local! {
+        static NAMES: std::collections::HashSet<String> = {
+            let mut names: std::collections::HashSet<String> = godot::classes::ClassDb::singleton()
+                .class_get_property_list("Node")
+                .iter_shared()
+                .filter_map(|d| d.get("name").map(|n| n.to_string()))
+                .collect();
+            names.extend(["script_path".to_string(), "live_reload".to_string()]);
+            names
+        };
+    }
+    NAMES.with(|n| n.clone())
 }
 
 fn in_editor() -> bool {
@@ -395,7 +438,9 @@ fn variant_type(e: &exports::Export) -> VariantType {
     }
 }
 
-fn property_info(e: &exports::Export) -> godot::meta::PropertyInfo {
+/// `saved`: the node has its own value, so it is stored in the scene. Without one the field follows the def,
+/// and storing the def's current value would pin the node to it.
+fn property_info(e: &exports::Export, saved: bool) -> godot::meta::PropertyInfo {
     use exports::Kind;
     use godot::global::{PropertyHint, PropertyUsageFlags};
     let (hint, hint_string) = match &e.kind {
@@ -414,7 +459,7 @@ fn property_info(e: &exports::Export) -> godot::meta::PropertyInfo {
         class_id: godot::meta::ClassId::none(),
         property_name: StringName::from(e.prop.as_str()),
         hint_info: godot::meta::PropertyHintInfo { hint, hint_string: GString::from(hint_string.as_str()) },
-        usage: PropertyUsageFlags::DEFAULT,
+        usage: if saved { PropertyUsageFlags::DEFAULT } else { PropertyUsageFlags::EDITOR },
     }
 }
 
