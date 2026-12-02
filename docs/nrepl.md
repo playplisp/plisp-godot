@@ -43,7 +43,7 @@ Calva and CIDER keep working against the same server.
 1. Run the demo: click ▶ at the top right, or press F5 (Cmd+B on a Mac). The Output panel says `p'lisp: nREPL on 127.0.0.1:7888`.
 2. In VS Code with Calva, run "Connect to a running REPL server in the project", pick "Generic", and accept the
    port from `.nrepl-port`.
-3. Open `player.plisp`, put the cursor on `(def speed 400)`, change it to 900 and evaluate the form (Alt+Enter in
+3. Open `player.plisp`, put the cursor on the `speed` def, change its 400 to 900 and evaluate the form (Alt+Enter in
    Calva). The player speeds up at once, without saving the file.
 4. Evaluate `(plisp.godot/get (plisp.godot/singleton "Engine") :get-frames-per-second)` to read the game's
    live state.
@@ -64,7 +64,7 @@ When live eval works, record a short GIF on the Mac:
 
 - Layout: Godot's script editor on the left two thirds, the running game window on the right third, both visible
   at once (eval with Cmd+Enter inside Godot; a second clip can show Calva). Editor font at 20 pt or more, a light or high-contrast theme, nothing else on screen.
-- Script, about 15 seconds: the player moves normally; the cursor goes to `(def speed 400)`, changes it to
+- Script, about 15 seconds: the player moves normally; the cursor goes to the `speed` def, changes its 400 to
   `900`, and evaluates it (the result `#'creeps.player/speed` shows next to the line); the player visibly speeds
   up; then evaluate a new `process` rule (for example the wrap-around edges) and walk off one edge to come back
   on the other. No file is saved during the recording.

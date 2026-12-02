@@ -3,7 +3,8 @@
 (ns creeps.player
   (:require [plisp.godot :as g]))
 
-(def speed 400)
+;; ^{:export ...} shows speed on the Brain node in the Inspector, as a slider from 0 to 2000.
+(def ^{:export [:double {:min 0 :max 2000 :export/suffix "px/s"}]} speed 400)
 
 (defn ready [self state]
   (assoc state :screen (g/call self :get-viewport-rect)))
@@ -12,7 +13,7 @@
 
 (defn process [self state delta]
   (let [dir (g/input-vector "move_left" "move_right" "move_up" "move_down")
-        velocity (g/v* dir speed)
+        velocity (g/v* dir (:speed state))
         [vx vy] velocity
         sprite (g/node self "AnimatedSprite2D")
         [w h] (:size (:screen state))
