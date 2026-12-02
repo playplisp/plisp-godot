@@ -225,6 +225,8 @@ impl PlispNode {
     /// Evaluate p'lisp source in the shared runtime and return the result as EDN text (a tiny REPL).
     #[func]
     fn eval_string(&self, src: GString) -> GString {
+        // Like a REPL eval: nodes look up their functions and exported defaults again.
+        rt::GENERATION.with(|g| g.set(g.get() + 1));
         match rt::runtime().eval_str(&src.to_string()) {
             Ok(v) => GString::from(rt::Runtime::print(&v).as_str()),
             Err(e) => GString::from(format!("error: {e}").as_str()),

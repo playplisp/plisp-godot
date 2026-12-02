@@ -28,6 +28,17 @@ func _process(_delta: float) -> bool:
 	frames += 1
 	if frames < 30:
 		return false
+	if frames == 30:
+		first_checks()
+		return false
+	if frames < 33:
+		return false
+	check(mover.get_child(0).get("step") == 20, "a new def value reaches a node without its own value (%s)" % mover.get_child(0).get("step"))
+	print("%d checks failed" % fails.size())
+	quit(1 if fails.size() > 0 else 0)
+	return true
+
+func first_checks() -> void:
 	var brain = mover.get_child(0)
 	check(mover.position.x >= 200.0, "a p'lisp script moves its node (x = %s)" % mover.position.x)
 	check(brain.state_edn().contains(":frames"), "the node keeps its state (%s)" % brain.state_edn())
@@ -42,6 +53,7 @@ func _process(_delta: float) -> bool:
 	check(pb.get("speed") == 50.0 and pb.state_edn().contains(":speed 50"), "setting it changes the state (%s)" % pb.state_edn())
 	pb.set("speed", -5.0)
 	check(pb.get("speed") == 50.0, "a value outside the schema is refused (%s)" % pb.get("speed"))
-	print("%d checks failed" % fails.size())
-	quit(1 if fails.size() > 0 else 0)
-	return true
+	var step = brain.get_property_list().filter(func(p): return p.name == "step")
+	check(step.size() == 1 and step[0].usage & PROPERTY_USAGE_STORAGE == 0, "a field still at its def is not saved in the scene")
+	brain.eval_string("(in-ns 'test.mover)")
+	brain.eval_string("(def step 20)")

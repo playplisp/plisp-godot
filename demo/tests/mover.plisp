@@ -1,9 +1,11 @@
 (ns test.mover
   (:require [plisp.godot :as g]))
 
+(def ^:export step 10)
+
 (defn ready [self state]
   (assoc state :frames 0))
 
 (defn process [self state delta]
-  (g/set! self :position (g/v+ (g/get self :position) [10 0]))
+  (g/set! self :position (g/v+ (g/get self :position) [(:step state) 0]))
   (update state :frames inc))
