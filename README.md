@@ -79,7 +79,9 @@ The plugin turns Godot's script editor into a Lisp editor for `.plisp` files:
 - **Rainbow brackets**: each nesting level has its own colour.
 - **Parinfer** (indent mode): closing brackets follow indentation. Type `(defn f [x]`, press Enter, type
   `(inc x` and the `))` appear by themselves. Indent or dedent a line and the brackets move with it. Undo takes
-  back the last bracket change. Turn it off with the editor setting `plisp/editor/parinfer`.
+  back the last bracket change. Turn it off with the editor setting `plisp/editor/parinfer`. For one project, the
+  project setting `plisp/editor/parinfer` = `"off"` turns off parinfer, automatic closing brackets and automatic
+  indent, so each key types exactly one character (the default is `"indent"`).
 - Two-space indentation, and no automatic closing brackets (parinfer adds them).
 
 If a `.plisp` file opens without colours, choose **Edit > Syntax Highlighter > p'lisp** once; Godot remembers it.

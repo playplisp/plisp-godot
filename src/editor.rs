@@ -3,7 +3,8 @@
 //! `PlispHighlighter` is registered with Godot's script editor, which offers it for files whose extension is
 //! `plisp` (and in Edit > Syntax Highlighter). While a file uses it, it also runs parinfer's indent mode on
 //! every edit, so closing brackets follow indentation. Turn parinfer off with the editor setting
-//! `plisp/editor/parinfer`.
+//! `plisp/editor/parinfer`, or for one project with the project setting of the same name set to `"off"`
+//! (see `typing_off`).
 
 use crate::lisp_text::{self, Kind, LineStart};
 use godot::classes::{EditorInterface, EditorSyntaxHighlighter, IEditorSyntaxHighlighter, TextEdit};
@@ -98,7 +99,19 @@ thread_local! {
     static BEFORE_FIX: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
+/// The project setting `plisp/editor/parinfer` is `"indent"` (the default) or `"off"`. `"off"` makes every
+/// keystroke insert exactly what was typed: no parinfer, no automatic closing brackets, no automatic indent on
+/// Enter. Scripted demo takes set it through an `override.cfg`.
+pub fn typing_off() -> bool {
+    let ps = godot::classes::ProjectSettings::singleton();
+    ps.has_setting(PARINFER_SETTING)
+        && ps.get_setting(PARINFER_SETTING).try_to::<GString>().is_ok_and(|v| v.to_string().trim() == "off")
+}
+
 fn parinfer_on() -> bool {
+    if typing_off() {
+        return false;
+    }
     EditorInterface::singleton()
         .get_editor_settings()
         .map(|s| s.get_setting(PARINFER_SETTING))
@@ -147,7 +160,10 @@ impl PlispHighlighter {
         if let Ok(mut ce) = te.clone().try_cast::<godot::classes::CodeEdit>() {
             ce.set_indent_using_spaces(true);
             ce.set_indent_size(2);
-            if parinfer_on() {
+            if typing_off() {
+                ce.set_auto_brace_completion_enabled(false);
+                ce.set_auto_indent_enabled(false);
+            } else if parinfer_on() {
                 ce.set_auto_brace_completion_enabled(false);
             }
         }
