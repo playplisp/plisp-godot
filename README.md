@@ -41,10 +41,6 @@ You need [Rust](https://rustup.rs) and [Godot 4.7](https://godotengine.org/downl
 
    This takes a few minutes the first time. It finishes with `Finished release profile`.
 
-   > **Today only:** the plugin needs the runtime's host functions, which reach the public
-   > [plisp](https://github.com/playplisp/plisp) repository with its next sync. Until then this step fails with
-   > `error[E0432]: unresolved import ... host`. Check back after the sync; nothing else is needed.
-
 2. Copy the built library into the demo project:
 
    - Windows: `mkdir demo\bin` then `copy target\release\plisp_godot.dll demo\bin\`
@@ -160,7 +156,7 @@ An endless loop does not freeze the game: each call stops after 5 million steps 
 
 `cargo test` runs the unit tests. To release, raise `version` in `Cargo.toml` and merge to main. The release workflow sees that tag v<version>
 does not exist yet, builds the plugin for Linux (x86_64 and arm64), Windows and macOS, checks that a fresh project
-loads it, creates the release and its tag, and updates the `asset-library` branch for the Godot Asset Library. CI also builds the plugin, imports the demo in headless Godot and runs
+loads it, creates the release and its tag, and updates the `asset-library` branch for the Godot Asset Library. CI also builds the plugin, imports the demo in headless Godot (`godot --headless --path demo --import || true`: on a project that has not been imported yet, Godot 4.5 and 4.7 exit with signal 11 after the import has finished, so check the files it wrote, not the exit code; a second run exits 0) and runs
 `demo/tests/smoke.gd`, which checks that a p'lisp script moves a node, keeps its state, stops an endless loop, and
 moves the demo's player.
 
